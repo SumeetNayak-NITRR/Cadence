@@ -48,11 +48,8 @@ class HomeViewModel @Inject constructor(
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     // Pomodoro State
-    private val _pomoTimeLeft = MutableStateFlow(prefs.pomoLength.value.toInt() * 60)
-    val pomoTimeLeft = _pomoTimeLeft.asStateFlow()
-
-    private val _isPomoRunning = MutableStateFlow(false)
-    val isPomoRunning = _isPomoRunning.asStateFlow()
+    val pomoTimeLeft = FocusState.pomoTimeLeft
+    val isPomoRunning = FocusState.isFocusing
 
     private var allBlocks: List<RoutineBlock> = emptyList()
     private var allTasks: MutableList<Task> = mutableListOf()
@@ -61,7 +58,10 @@ class HomeViewModel @Inject constructor(
     init {
         loadData()
         startClockTick()
-        startPomoTick()
+        // Initialize FocusState length if not already set
+        if (!FocusState.isFocusing.value && FocusState.pomoTimeLeft.value == 25 * 60) {
+            FocusState.setTimeLeft(prefs.pomoLength.value.toInt() * 60)
+        }
     }
 
     private fun loadData() {
@@ -90,36 +90,17 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun startPomoTick() {
-        viewModelScope.launch {
-            while (true) {
-                if (_isPomoRunning.value && _pomoTimeLeft.value > 0) {
-                    _pomoTimeLeft.value -= 1
-                    if (_pomoTimeLeft.value == 0) {
-                        _isPomoRunning.value = false
-                        FocusState.setFocusing(false)
-                        // Play sound or notification logic would go here if enabled
-                    }
-                }
-                delay(1000)
-            }
-        }
-    }
-
     fun startPomodoro() {
-        _isPomoRunning.value = true
         FocusState.setFocusing(true)
     }
 
     fun pausePomodoro() {
-        _isPomoRunning.value = false
         FocusState.setFocusing(false)
     }
 
     fun resetPomodoro() {
-        _isPomoRunning.value = false
         FocusState.setFocusing(false)
-        _pomoTimeLeft.value = prefs.pomoLength.value.toInt() * 60
+        FocusState.setTimeLeft(prefs.pomoLength.value.toInt() * 60)
     }
 
     private fun refresh() {
