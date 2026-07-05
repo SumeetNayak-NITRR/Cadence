@@ -14,7 +14,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sumeet.cadence.ui.theme.Accent
+import com.sumeet.cadence.ui.theme.ColPrimaryAccent
 import com.sumeet.cadence.ui.theme.InterFamily
 import com.sumeet.cadence.ui.theme.TextPrimary
 
@@ -24,14 +24,14 @@ fun PermissionsBanner(onGrantClicked: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(Accent.copy(alpha = 0.1f))
-            .border(1.dp, Accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .background(ColPrimaryAccent.copy(alpha = 0.1f))
+            .border(1.dp, ColPrimaryAccent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
             .padding(16.dp)
     ) {
         Column {
             Text(
                 text = "Missing Permissions",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Accent)
+                style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ColPrimaryAccent)
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -41,7 +41,7 @@ fun PermissionsBanner(onGrantClicked: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = onGrantClicked,
-                colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                colors = ButtonDefaults.buttonColors(containerColor = ColPrimaryAccent),
                 modifier = Modifier.fillMaxWidth().height(40.dp)
             ) {
                 Text("Grant Permissions", style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold))

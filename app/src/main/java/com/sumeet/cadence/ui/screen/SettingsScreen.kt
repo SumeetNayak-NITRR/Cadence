@@ -12,13 +12,18 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumeet.cadence.ui.theme.*
+import com.sumeet.cadence.ui.viewmodel.SettingsViewModel
+import com.sumeet.cadence.ui.component.cadenceSurface
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
-    var notificationsEnabled by remember { mutableStateOf(true) }
-    var soundEnabled by remember { mutableStateOf(false) }
-    var pomoLength by remember { mutableStateOf(25f) }
+fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
+    val notificationsEnabled by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
+    val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
+    val pomoLength by viewModel.pomoLength.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -57,7 +62,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 content = {
                     Switch(
                         checked = notificationsEnabled,
-                        onCheckedChange = { notificationsEnabled = it },
+                        onCheckedChange = { viewModel.setNotificationsEnabled(it) },
                         colors = SwitchDefaults.colors(checkedThumbColor = ColBackground, checkedTrackColor = ColPrimaryAccent)
                     )
                 }
@@ -69,9 +74,28 @@ fun SettingsScreen(onBack: () -> Unit) {
                 content = {
                     Switch(
                         checked = soundEnabled,
-                        onCheckedChange = { soundEnabled = it },
+                        onCheckedChange = { viewModel.setSoundEnabled(it) },
                         colors = SwitchDefaults.colors(checkedThumbColor = ColBackground, checkedTrackColor = ColPrimaryAccent)
                     )
+                }
+            )
+
+            Spacer(Modifier.height(12.dp))
+            SettingsRow(
+                title = "App Theme",
+                subtitle = "Choose your preferred aesthetic",
+                content = {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick = { expanded = true }) {
+                            Text(themeMode.replaceFirstChar { it.uppercase() }, color = ColPrimaryAccent, fontWeight = FontWeight.Bold)
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            DropdownMenuItem(text = { Text("System") }, onClick = { viewModel.setThemeMode("system"); expanded = false })
+                            DropdownMenuItem(text = { Text("Light (Neomorphism)") }, onClick = { viewModel.setThemeMode("light"); expanded = false })
+                            DropdownMenuItem(text = { Text("Dark (Material 3)") }, onClick = { viewModel.setThemeMode("dark"); expanded = false })
+                        }
+                    }
                 }
             )
 
@@ -82,8 +106,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ColSurface)
+                    .cadenceSurface(16.dp, 4.dp)
                     .padding(20.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -92,7 +115,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
                 Slider(
                     value = pomoLength,
-                    onValueChange = { pomoLength = it },
+                    onValueChange = { viewModel.setPomoLength(it) },
                     valueRange = 15f..60f,
                     steps = 8,
                     colors = SliderDefaults.colors(thumbColor = ColPrimaryAccent, activeTrackColor = ColPrimaryAccent)
@@ -107,8 +130,7 @@ fun SettingsRow(title: String, subtitle: String, content: @Composable () -> Unit
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(ColSurface)
+            .cadenceSurface(16.dp, 4.dp)
             .padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween

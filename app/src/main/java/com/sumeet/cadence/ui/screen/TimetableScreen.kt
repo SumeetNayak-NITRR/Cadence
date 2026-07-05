@@ -6,9 +6,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumeet.cadence.data.model.RoutineBlock
+import com.sumeet.cadence.ui.component.cadenceSurface
 import com.sumeet.cadence.ui.theme.*
 import com.sumeet.cadence.ui.viewmodel.HomeViewModel
 import com.sumeet.cadence.util.formatTime
@@ -72,7 +76,9 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
                 TimetableBlockRow(
                     block = block,
                     isCompleted = isCompleted,
-                    isActive = isActive
+                    isActive = isActive,
+                    onEdit = { updatedBlock -> viewModel.updateBlock(updatedBlock) },
+                    onDelete = { viewModel.deleteBlock(block.id) }
                 )
                 
                 // Add a small connecting line between blocks (unless it's the last one)
@@ -92,8 +98,14 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
 }
 
 @Composable
-fun TimetableBlockRow(block: RoutineBlock, isCompleted: Boolean, isActive: Boolean) {
-    val baseColor = categoryColor(block.category)
+fun TimetableBlockRow(
+    block: RoutineBlock, 
+    isCompleted: Boolean, 
+    isActive: Boolean,
+    onEdit: (RoutineBlock) -> Unit,
+    onDelete: () -> Unit
+) {
+    val baseColor = categoryColor(block.category, LocalCadenceColors.current.isDark)
     val cardColor = when {
         isActive -> baseColor.copy(alpha = 0.15f)
         isCompleted -> ColSurface.copy(alpha = 0.5f)
@@ -104,6 +116,73 @@ fun TimetableBlockRow(block: RoutineBlock, isCompleted: Boolean, isActive: Boole
         isActive -> baseColor
         isCompleted -> TextSecondary
         else -> TextPrimary
+    }
+
+    var showEditDialog by remember { mutableStateOf(false) }
+    var editLabel by remember(block.label) { mutableStateOf(block.label) }
+    var editStart by remember(block.startTime) { mutableStateOf(block.startTime) }
+    var editEnd by remember(block.endTime) { mutableStateOf(block.endTime) }
+    var editCategory by remember(block.category) { mutableStateOf(block.category) }
+
+    if (showEditDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            title = { Text("Edit Routine Block", style = TextStyle(color = TextPrimary)) },
+            text = { 
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BasicTextField(
+                        value = editLabel,
+                        onValueChange = { editLabel = it },
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ColBackground).padding(16.dp),
+                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
+                        cursorBrush = SolidColor(ColPrimaryAccent)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BasicTextField(
+                            value = editStart,
+                            onValueChange = { editStart = it },
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(ColBackground).padding(16.dp),
+                            textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
+                            cursorBrush = SolidColor(ColPrimaryAccent)
+                        )
+                        BasicTextField(
+                            value = editEnd,
+                            onValueChange = { editEnd = it },
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(ColBackground).padding(16.dp),
+                            textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
+                            cursorBrush = SolidColor(ColPrimaryAccent)
+                        )
+                    }
+                    BasicTextField(
+                        value = editCategory,
+                        onValueChange = { editCategory = it },
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ColBackground).padding(16.dp),
+                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
+                        cursorBrush = SolidColor(ColPrimaryAccent)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { 
+                    if (editLabel.isNotBlank()) {
+                        onEdit(block.copy(
+                            label = editLabel, 
+                            startTime = editStart, 
+                            endTime = editEnd, 
+                            category = editCategory
+                        ))
+                    }
+                    showEditDialog = false 
+                }) { Text("Save", color = ColPrimaryAccent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { 
+                    onDelete()
+                    showEditDialog = false 
+                }) { Text("Delete", color = ColDanger) }
+            },
+            containerColor = ColSurface
+        )
     }
 
     Row(
@@ -134,8 +213,7 @@ fun TimetableBlockRow(block: RoutineBlock, isCompleted: Boolean, isActive: Boole
         Row(
             modifier = Modifier
                 .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .background(cardColor)
+                .cadenceSurface(16.dp, 4.dp, cardColor)
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -168,6 +246,17 @@ fun TimetableBlockRow(block: RoutineBlock, isCompleted: Boolean, isActive: Boole
                         fontWeight = if (isCompleted) FontWeight.Bold else FontWeight.Medium
                     )
                 )
+            }
+            
+            Spacer(Modifier.weight(1f))
+            
+            // Edit button
+            TextButton(
+                onClick = { showEditDialog = true },
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(32.dp)
+            ) {
+                Text("✏️", fontSize = 14.sp)
             }
         }
     }

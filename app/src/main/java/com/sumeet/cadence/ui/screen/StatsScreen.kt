@@ -22,6 +22,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumeet.cadence.ui.theme.*
 import com.sumeet.cadence.ui.viewmodel.HomeViewModel
+import com.sumeet.cadence.ui.component.cadenceSurface
 
 @Composable
 fun StatsScreen(viewModel: HomeViewModel = hiltViewModel()) {
@@ -97,6 +98,9 @@ fun StreakRing(streak: Int, modifier: Modifier = Modifier) {
         label = "StreakRing"
     )
 
+    val surfaceColor = ColSurface
+    val warningColor = ColWarning
+
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokeWidth = 24.dp.toPx()
@@ -104,7 +108,7 @@ fun StreakRing(streak: Int, modifier: Modifier = Modifier) {
             
             // Background track
             drawCircle(
-                color = ColSurface,
+                color = surfaceColor,
                 radius = radius,
                 style = Stroke(width = strokeWidth)
             )
@@ -112,7 +116,7 @@ fun StreakRing(streak: Int, modifier: Modifier = Modifier) {
             // Foreground progress
             if (progressAnim > 0f) {
                 drawArc(
-                    color = ColWarning, // Use warning (orange) for fire/streak
+                    color = warningColor, // Use warning (orange) for fire/streak
                     startAngle = -90f,
                     sweepAngle = 360f * progressAnim,
                     useCenter = false,
@@ -149,8 +153,7 @@ fun StreakRing(streak: Int, modifier: Modifier = Modifier) {
 fun StatCard(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(ColSurface)
+            .cadenceSurface(16.dp, 4.dp)
             .padding(20.dp)
     ) {
         Text(

@@ -76,8 +76,20 @@ class RoutineRepository @Inject constructor() {
 
     suspend fun logActivity(log: ActivityLog): Boolean {
         return try {
-            // Upsert the activity log (conflict on block_id, date_key if configured in DB, or just insert/update)
-            db.from("activity_log").upsert(log) { onConflict = "block_id,date_key" }
+            // Delete existing log for this block today to avoid unique constraint requirement of upsert
+            try {
+                db.from("activity_log").delete { 
+                    filter { 
+                        eq("block_id", log.blockId)
+                        eq("date_key", log.dateKey)
+                    }
+                }
+            } catch (e: Exception) {
+                // Ignore delete errors (might not exist)
+            }
+            
+            // Insert the new log
+            db.from("activity_log").insert(log)
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error logging activity: ${e.message}", e)

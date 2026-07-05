@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sumeet.cadence.ui.theme.*
+import com.sumeet.cadence.ui.component.cadenceSurface
 
 @Composable
 fun GoalsScreen(onBack: () -> Unit) {
@@ -44,18 +45,41 @@ fun GoalsScreen(onBack: () -> Unit) {
         }
 
         Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+            var showEditDialog by remember { mutableStateOf(false) }
+
+            if (showEditDialog) {
+                AlertDialog(
+                    onDismissRequest = { showEditDialog = false },
+                    title = { Text("Edit Goal", style = TextStyle(color = TextPrimary)) },
+                    text = { Text("Goal editing to be implemented...", color = TextSecondary) },
+                    confirmButton = {
+                        TextButton(onClick = { showEditDialog = false }) { Text("OK", color = ColPrimaryAccent) }
+                    },
+                    containerColor = ColSurface
+                )
+            }
+
             // Mock Goal Card
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ColSurface)
+                    .cadenceSurface(16.dp, 4.dp)
                     .padding(20.dp)
             ) {
-                Text(
-                    text = "Ship Cadence v1.0",
-                    style = TextStyle(fontFamily = InterFamily, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                )
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Ship Cadence v1.0",
+                        style = TextStyle(fontFamily = InterFamily, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { showEditDialog = true },
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Text("✏️", fontSize = 16.sp)
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "Release the Android app to the Play Store.",

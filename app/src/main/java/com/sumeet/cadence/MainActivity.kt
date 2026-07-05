@@ -10,20 +10,24 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.sumeet.cadence.ui.screen.HomeScreen
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sumeet.cadence.data.AppPreferences
 import com.sumeet.cadence.ui.screen.MainScaffold
-import com.sumeet.cadence.ui.theme.Background
 import com.sumeet.cadence.ui.theme.TrackerTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject lateinit var prefs: AppPreferences
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            TrackerTheme {
+            val themeMode = prefs.themeMode.collectAsStateWithLifecycle().value
+            TrackerTheme(themeMode = themeMode) {
                 MainScaffold()
             }
         }

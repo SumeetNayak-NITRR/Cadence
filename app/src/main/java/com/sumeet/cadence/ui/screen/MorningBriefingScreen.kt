@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sumeet.cadence.ui.theme.*
+import com.sumeet.cadence.ui.component.cadenceSurface
 
 @Composable
 fun MorningBriefingScreen(onStartDay: () -> Unit) {
@@ -52,8 +53,8 @@ fun MorningBriefingScreen(onStartDay: () -> Unit) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(ColSurface)
+                .fillMaxWidth()
+                .cadenceSurface(16.dp, 4.dp)
                 .padding(24.dp)
         ) {
             Text("☀️", fontSize = 32.sp)

@@ -84,7 +84,7 @@ fun MainScaffold() {
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Screen.Briefing.route, // Start with briefing for demo purposes
+            startDestination = Screen.Home.route,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)

@@ -31,6 +31,7 @@ import androidx.navigation.NavController
 import com.sumeet.cadence.data.model.RoutineBlock
 import com.sumeet.cadence.data.model.Task
 import com.sumeet.cadence.ui.component.PermissionsBanner
+import com.sumeet.cadence.ui.component.cadenceSurface
 import com.sumeet.cadence.ui.theme.*
 import com.sumeet.cadence.ui.viewmodel.HomeViewModel
 import com.sumeet.cadence.util.PermissionHelper
@@ -107,6 +108,10 @@ fun HomeScreen(
             item {
                 CurrentBlockCard(
                     block = uiState.currentBlock,
+                    isPomoRunning = viewModel.isPomoRunning.collectAsStateWithLifecycle().value,
+                    pomoTimeLeft = viewModel.pomoTimeLeft.collectAsStateWithLifecycle().value,
+                    onPomoStart = { viewModel.startPomodoro() },
+                    onPomoPause = { viewModel.pausePomodoro() },
                     onDone = { 
                         blockToComplete = it
                         showJournalSheet = true 
@@ -159,6 +164,8 @@ fun HomeScreen(
                 TaskRow(
                     task = task,
                     onToggle = { viewModel.toggleTask(task.id) },
+                    onEdit = { newText -> viewModel.updateTask(task.id, newText) },
+                    onDelete = { viewModel.deleteTask(task.id) },
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
                 )
             }
@@ -259,8 +266,7 @@ private fun HomeHeader(streak: Int, navController: NavController) {
                 if (streak > 0) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(ColSurface)
+                            .cadenceSurface(20.dp, 4.dp)
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -297,41 +303,24 @@ private fun HomeHeader(streak: Int, navController: NavController) {
 @Composable
 fun CurrentBlockCard(
     block: RoutineBlock?,
+    isPomoRunning: Boolean,
+    pomoTimeLeft: Int,
+    onPomoStart: () -> Unit,
+    onPomoPause: () -> Unit,
     onDone: (RoutineBlock) -> Unit,
     onSkip: (RoutineBlock) -> Unit
 ) {
-    val accentColor = block?.let { categoryColor(it.category) } ?: ColPrimaryAccent
+    val accentColor = block?.let { categoryColor(it.category, LocalCadenceColors.current.isDark) } ?: ColPrimaryAccent
     val progress by animateFloatAsState(
         targetValue = block?.let { blockProgress(it.startTime, it.endTime) } ?: 0f,
         animationSpec = tween(600), label = "progress"
     )
 
-    // Pomodoro State
-    var pomoTimeLeft by remember { mutableStateOf(25 * 60) }
-    var isPomoRunning by remember { mutableStateOf(false) }
-    
-    LaunchedEffect(isPomoRunning) {
-        if (isPomoRunning) {
-            while (pomoTimeLeft > 0) {
-                kotlinx.coroutines.delay(1000)
-                pomoTimeLeft--
-            }
-            isPomoRunning = false
-        }
-    }
-    
-    // Reset pomo if block changes
-    LaunchedEffect(block?.id) {
-        isPomoRunning = false
-        pomoTimeLeft = 25 * 60
-    }
-
     Box(modifier = Modifier.padding(horizontal = 24.dp)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(ColSurface)
+                .cadenceSurface(24.dp, 8.dp)
                 .padding(24.dp)
         ) {
             if (block == null) {
@@ -438,14 +427,15 @@ fun CurrentBlockCard(
                     // Buttons
                     if (isPomoRunning) {
                         Button(
-                            onClick = { isPomoRunning = false },
+                            onClick = onPomoPause,
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = ColWarning, contentColor = ColBackground)
                         ) {
                             Text("Pause Focus", style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
                         }
-                    } else if (pomoTimeLeft == 25 * 60) {
+                    } else if (pomoTimeLeft % 60 == 0 && pomoTimeLeft >= 15 * 60) {
+                        // Assuming if it's a multiple of 60 and > 15 mins, it's roughly the start state
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(
                                 onClick = { onSkip(block) },
@@ -456,7 +446,7 @@ fun CurrentBlockCard(
                                 Text("Skip", style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
                             }
                             Button(
-                                onClick = { isPomoRunning = true },
+                                onClick = onPomoStart,
                                 modifier = Modifier.weight(1f).height(48.dp),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = ColBackground)
@@ -467,7 +457,7 @@ fun CurrentBlockCard(
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
                             Button(
-                                onClick = { isPomoRunning = true },
+                                onClick = onPomoStart,
                                 modifier = Modifier.weight(1f).height(48.dp),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = ColBackground.copy(alpha = 0.5f), contentColor = TextSecondary)
@@ -496,12 +486,11 @@ fun CurrentBlockCard(
 
 @Composable
 fun UpcomingBlockRow(block: RoutineBlock, modifier: Modifier = Modifier) {
-    val color = categoryColor(block.category)
+    val color = categoryColor(block.category, LocalCadenceColors.current.isDark)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(ColSurface)
+            .cadenceSurface(16.dp, 6.dp)
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -556,18 +545,59 @@ fun UpcomingBlockRow(block: RoutineBlock, modifier: Modifier = Modifier) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun TaskRow(task: Task, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+fun TaskRow(
+    task: Task, 
+    onToggle: () -> Unit, 
+    onEdit: (String) -> Unit, 
+    onDelete: () -> Unit, 
+    modifier: Modifier = Modifier
+) {
     val isDone = task.done
     val textColor by animateColorAsState(
         targetValue = if (isDone) TextSecondary.copy(alpha = 0.5f) else TextPrimary,
         animationSpec = tween(200), label = "taskColor"
     )
 
+    var showEditDialog by remember { mutableStateOf(false) }
+    var editValue by remember(task.text) { mutableStateOf(task.text) }
+
+    if (showEditDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            title = { Text("Edit Task", style = TextStyle(color = TextPrimary)) },
+            text = {
+                BasicTextField(
+                    value = editValue,
+                    onValueChange = { editValue = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ColBackground)
+                        .padding(16.dp),
+                    textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
+                    cursorBrush = SolidColor(ColPrimaryAccent)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { 
+                    if (editValue.isNotBlank()) onEdit(editValue)
+                    showEditDialog = false 
+                }) { Text("Save", color = ColPrimaryAccent) }
+            },
+            dismissButton = {
+                TextButton(onClick = { 
+                    onDelete()
+                    showEditDialog = false 
+                }) { Text("Delete", color = ColDanger) }
+            },
+            containerColor = ColSurface
+        )
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(ColSurface)
+            .cadenceSurface(12.dp, 4.dp)
             .clickable { onToggle() }
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -596,6 +626,15 @@ fun TaskRow(task: Task, onToggle: () -> Unit, modifier: Modifier = Modifier) {
             ),
             modifier = Modifier.weight(1f)
         )
+        
+        // Edit button
+        TextButton(
+            onClick = { showEditDialog = true },
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.size(32.dp)
+        ) {
+            Text("✏️", fontSize = 16.sp)
+        }
     }
 }
 
@@ -610,8 +649,7 @@ fun AddTaskRow(onAdd: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(ColSurface)
+            .cadenceSurface(12.dp, 4.dp)
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

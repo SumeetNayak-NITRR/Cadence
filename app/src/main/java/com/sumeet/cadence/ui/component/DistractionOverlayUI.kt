@@ -12,11 +12,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sumeet.cadence.ui.theme.Accent
-import com.sumeet.cadence.ui.theme.Background
-import com.sumeet.cadence.ui.theme.SurfaceRaised
+import com.sumeet.cadence.ui.theme.ColPrimaryAccent
+import com.sumeet.cadence.ui.theme.ColBackground
+import com.sumeet.cadence.ui.theme.ColSurface
 import com.sumeet.cadence.ui.theme.TextPrimary
 import com.sumeet.cadence.ui.theme.TextSecondary
+import com.sumeet.cadence.ui.component.cadenceSurface
 
 @Composable
 fun DistractionOverlayUI(
@@ -35,7 +36,7 @@ fun DistractionOverlayUI(
         Column(
             modifier = Modifier
                 .padding(32.dp)
-                .background(SurfaceRaised, RoundedCornerShape(24.dp))
+                .cadenceSurface(24.dp, 8.dp)
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -61,7 +62,7 @@ fun DistractionOverlayUI(
                 text = blockLabel,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                color = Accent,
+                color = ColPrimaryAccent,
                 textAlign = TextAlign.Center
             )
             
@@ -82,7 +83,7 @@ fun DistractionOverlayUI(
                     .fillMaxWidth()
                     .height(56.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent)
+                colors = ButtonDefaults.buttonColors(containerColor = ColPrimaryAccent)
             ) {
                 Text(
                     text = "Close $appName",

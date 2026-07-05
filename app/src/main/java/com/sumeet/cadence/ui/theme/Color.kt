@@ -1,47 +1,67 @@
 package com.sumeet.cadence.ui.theme
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Core Palette (Deep Teal / Ocean Dark)
+// Color Definitions
 // ─────────────────────────────────────────────────────────────────────────────
 
-val ColBackground = Color(0xFF001219)
-val ColSurface = Color(0xFF005F73)
-val ColPrimaryAccent = Color(0xFF0A9396)
+// Shared Accents (From Mockup)
+val ColPrimaryAccent_ = Color(0xFF0A9396)   // Teal / Cyan
+val ColSuccess_ = Color(0xFF94D2BD)         // Light Mint
+val ColWarning_ = Color(0xFFEE9B00)         // Orange
+val ColDanger_ = Color(0xFFAE2012)          // Red
 
-val ColSuccess = Color(0xFF94D2BD)
-val ColNeutralHighlight = Color(0xFFE9D8A6)
-val ColWarning = Color(0xFFEE9B00)
-val ColHighPriority = Color(0xFFCA6702)
-val ColError = Color(0xFFBB3E03)
-val ColCritical = Color(0xFFAE2012)
-val ColEmergency = Color(0xFF9B2226)
+// Light Theme (Neomorphism)
+val LightBackground = Color(0xFFF1F4F8)
+val LightSurface = Color(0xFFF1F4F8)       // Same as BG for Neumorphism
+val LightShadowTop = Color(0xFFFFFFFF)
+val LightShadowBottom = Color(0xFFC7D6E0)
+val LightTextPrimary = Color(0xFF2D3748)
+val LightTextSecondary = Color(0xFF718096)
 
-// Typography Colors
-val TextPrimary = Color(0xFFF8F9FA) // Soft white for readability on dark backgrounds
-val TextSecondary = ColNeutralHighlight.copy(alpha = 0.7f) // Subdued neutral
+// Dark Theme (Material 3)
+val DarkBackground = Color(0xFF0F1216)
+val DarkSurface = Color(0xFF1A1D21)
+val DarkShadowTop = Color(0xFF22262B)      // Not heavily used, but for edge highlights
+val DarkShadowBottom = Color(0xFF000000)
+val DarkTextPrimary = Color(0xFFFFFFFF)
+val DarkTextSecondary = Color(0xFFA0AEC0)
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Shared category colors (Mapped to the new palette)
+// Dynamic Global Colors (Reactive to Theme)
 // ─────────────────────────────────────────────────────────────────────────────
 
-val CategoryColors = mapOf(
-    "study"   to ColPrimaryAccent,
-    "dev"     to ColSuccess,
-    "fitness" to ColWarning,
-    "sport"   to ColHighPriority,
-    "health"  to ColSuccess,
-    "skill"   to ColNeutralHighlight,
-    "work"    to ColPrimaryAccent,
-    "other"   to ColNeutralHighlight,
-)
+val ColBackground: Color
+    @Composable get() = LocalCadenceColors.current.background
 
-fun categoryColor(category: String): Color =
-    CategoryColors[category.lowercase()] ?: ColPrimaryAccent
+val ColSurface: Color
+    @Composable get() = LocalCadenceColors.current.surface
 
-// Legacy aliases for backward compatibility during refactor
-val Accent = ColPrimaryAccent
-val Background = ColBackground
-val SurfaceRaised = ColSurface
-val Border = ColSurface.copy(alpha = 0.5f)
+val ColPrimaryAccent: Color
+    @Composable get() = LocalCadenceColors.current.primary
+
+val ColSuccess: Color
+    @Composable get() = LocalCadenceColors.current.success
+
+val ColWarning: Color
+    @Composable get() = LocalCadenceColors.current.warning
+
+val ColDanger: Color
+    @Composable get() = LocalCadenceColors.current.danger
+
+val TextPrimary: Color
+    @Composable get() = LocalCadenceColors.current.textPrimary
+
+val TextSecondary: Color
+    @Composable get() = LocalCadenceColors.current.textSecondary
+
+// Category colors mapping (vibrant against black)
+fun categoryColor(cat: String?, isDark: Boolean): Color = when (cat?.lowercase()) {
+    "work" -> Color(0xFF2979FF)
+    "learning" -> Color(0xFFD500F9)
+    "health" -> Color(0xFF00E676)
+    "personal" -> Color(0xFFFFC400)
+    else -> ColPrimaryAccent_
+}

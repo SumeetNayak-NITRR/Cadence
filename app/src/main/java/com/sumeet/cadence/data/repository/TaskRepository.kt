@@ -53,6 +53,17 @@ class TaskRepository @Inject constructor() {
         }
     }
 
+    suspend fun updateTaskText(taskId: String, text: String): Boolean {
+        return try {
+            db.from("tasks")
+                .update({ set("text", text) }) { filter { eq("id", taskId) } }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating task text: ${e.message}", e)
+            false
+        }
+    }
+
     suspend fun deleteTask(taskId: String): Boolean {
         return try {
             db.from("tasks").delete { filter { eq("id", taskId) } }

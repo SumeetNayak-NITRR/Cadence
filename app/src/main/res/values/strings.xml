@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Cadence</string>
+    <string name="accessibility_service_description">Cadence uses Accessibility Services to monitor for distracting apps when your Pomodoro timer is active and blocks them to help you stay focused.</string>
 </resources>
