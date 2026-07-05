@@ -3,6 +3,7 @@ package com.sumeet.cadence.data.repository
 import android.util.Log
 import com.sumeet.cadence.data.SupabaseClient
 import com.sumeet.cadence.data.model.RoutineBlock
+import com.sumeet.cadence.data.model.ActivityLog
 import io.github.jan.supabase.postgrest.from
 import java.time.LocalDate
 import javax.inject.Inject
@@ -70,6 +71,28 @@ class RoutineRepository @Inject constructor() {
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting block: ${e.message}", e)
             false
+        }
+    }
+
+    suspend fun logActivity(log: ActivityLog): Boolean {
+        return try {
+            // Upsert the activity log (conflict on block_id, date_key if configured in DB, or just insert/update)
+            db.from("activity_log").upsert(log) { onConflict = "block_id,date_key" }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error logging activity: ${e.message}", e)
+            false
+        }
+    }
+
+    suspend fun getTodayActivityLogs(dateKey: String): List<ActivityLog> {
+        return try {
+            db.from("activity_log")
+                .select { filter { eq("date_key", dateKey) } }
+                .decodeList<ActivityLog>()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error fetching activity logs: ${e.message}", e)
+            emptyList()
         }
     }
 }

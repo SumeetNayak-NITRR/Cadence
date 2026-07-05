@@ -2,30 +2,46 @@ package com.sumeet.cadence.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Background    = Color(0xFF0D0D0D)
-val Surface       = Color(0xFF131313)
-val Raised        = Color(0xFF1B1B1B)
-val Border        = Color(0xFF1E1E1E)
-val TextPrimary   = Color(0xFFE6E6E6)
-val TextSecondary = Color(0xFF666666)
-val TextFaint     = Color(0xFF2A2A2A)
+// ─────────────────────────────────────────────────────────────────────────────
+// Core Palette (Deep Teal / Ocean Dark)
+// ─────────────────────────────────────────────────────────────────────────────
 
-val Accent  = Color(0xFF4D8EFF)
-val Green   = Color(0xFF22C55E)
-val Orange  = Color(0xFFF97316)
-val Amber   = Color(0xFFF59E0B)
-val Purple  = Color(0xFFA78BFA)
-val Cyan    = Color(0xFF06B6D4)
-val Red     = Color(0xFFEF4444)
+val ColBackground = Color(0xFF001219)
+val ColSurface = Color(0xFF005F73)
+val ColPrimaryAccent = Color(0xFF0A9396)
+
+val ColSuccess = Color(0xFF94D2BD)
+val ColNeutralHighlight = Color(0xFFE9D8A6)
+val ColWarning = Color(0xFFEE9B00)
+val ColHighPriority = Color(0xFFCA6702)
+val ColError = Color(0xFFBB3E03)
+val ColCritical = Color(0xFFAE2012)
+val ColEmergency = Color(0xFF9B2226)
+
+// Typography Colors
+val TextPrimary = Color(0xFFF8F9FA) // Soft white for readability on dark backgrounds
+val TextSecondary = ColNeutralHighlight.copy(alpha = 0.7f) // Subdued neutral
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Shared category colors (Mapped to the new palette)
+// ─────────────────────────────────────────────────────────────────────────────
 
 val CategoryColors = mapOf(
-    "study"   to Accent,
-    "fitness" to Green,
-    "sport"   to Orange,
-    "health"  to Amber,
-    "skill"   to Purple,
-    "dev"     to Cyan,
+    "study"   to ColPrimaryAccent,
+    "dev"     to ColSuccess,
+    "fitness" to ColWarning,
+    "sport"   to ColHighPriority,
+    "health"  to ColSuccess,
+    "skill"   to ColNeutralHighlight,
+    "work"    to ColPrimaryAccent,
+    "other"   to ColNeutralHighlight,
 )
 
 fun categoryColor(category: String): Color =
-    CategoryColors[category.lowercase()] ?: Accent
+    CategoryColors[category.lowercase()] ?: ColPrimaryAccent
+
+// Legacy aliases for backward compatibility during refactor
+val Accent = ColPrimaryAccent
+val Background = ColBackground
+val SurfaceRaised = ColSurface
+val Border = ColSurface.copy(alpha = 0.5f)

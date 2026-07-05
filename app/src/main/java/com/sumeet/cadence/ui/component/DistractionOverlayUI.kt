@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sumeet.cadence.ui.theme.Accent
 import com.sumeet.cadence.ui.theme.Background
-import com.sumeet.cadence.ui.theme.Raised
+import com.sumeet.cadence.ui.theme.SurfaceRaised
 import com.sumeet.cadence.ui.theme.TextPrimary
 import com.sumeet.cadence.ui.theme.TextSecondary
 
@@ -35,7 +35,7 @@ fun DistractionOverlayUI(
         Column(
             modifier = Modifier
                 .padding(32.dp)
-                .background(Raised, RoundedCornerShape(24.dp))
+                .background(SurfaceRaised, RoundedCornerShape(24.dp))
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
