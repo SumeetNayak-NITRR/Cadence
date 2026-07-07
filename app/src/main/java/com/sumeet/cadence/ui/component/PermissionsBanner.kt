@@ -10,41 +10,44 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.sumeet.cadence.ui.theme.ColPrimaryAccent
-import com.sumeet.cadence.ui.theme.InterFamily
-import com.sumeet.cadence.ui.theme.TextPrimary
+import com.sumeet.cadence.ui.theme.LocalAppColors
+import com.sumeet.cadence.ui.theme.LocalAppTypography
+import com.sumeet.cadence.ui.theme.Radius
+import com.sumeet.cadence.ui.theme.Spacing
 
 @Composable
 fun PermissionsBanner(onGrantClicked: () -> Unit) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(ColPrimaryAccent.copy(alpha = 0.1f))
-            .border(1.dp, ColPrimaryAccent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            .padding(16.dp)
+            .clip(RoundedCornerShape(Radius.lg))
+            .background(colors.primary.copy(alpha = 0.1f))
+            .border(1.dp, colors.primary.copy(alpha = 0.5f), RoundedCornerShape(Radius.lg))
+            .padding(Spacing.md)
     ) {
         Column {
             Text(
                 text = "Missing Permissions",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = ColPrimaryAccent)
+                style = typo.headingMedium.copy(color = colors.primary)
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "TrackerOS requires Usage Access and Display Over Other Apps permissions to block distractions.",
-                style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, color = TextPrimary)
+                style = typo.bodyMedium.copy(color = colors.textPrimary)
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Spacing.md))
             Button(
                 onClick = onGrantClicked,
-                colors = ButtonDefaults.buttonColors(containerColor = ColPrimaryAccent),
-                modifier = Modifier.fillMaxWidth().height(40.dp)
+                colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(Radius.md)
             ) {
-                Text("Grant Permissions", style = TextStyle(fontFamily = InterFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                Text("Grant Permissions", style = typo.labelLarge.copy(fontWeight = FontWeight.Bold))
             }
         }
     }

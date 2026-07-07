@@ -1,5 +1,9 @@
 package com.sumeet.cadence.ui.screen
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -11,42 +15,44 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.sumeet.cadence.data.model.RoutineBlock
 import com.sumeet.cadence.data.model.Task
-import com.sumeet.cadence.ui.component.PermissionsBanner
-import com.sumeet.cadence.ui.component.cadenceSurface
+import com.sumeet.cadence.ui.component.*
 import com.sumeet.cadence.ui.theme.*
 import com.sumeet.cadence.ui.viewmodel.HomeViewModel
 import com.sumeet.cadence.util.PermissionHelper
 import com.sumeet.cadence.util.blockProgress
-import com.sumeet.cadence.util.formatTime
 import com.sumeet.cadence.util.minutesLeft
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.min
-
-// ─────────────────────────────────────────────────────────────────────────────
-// HomeScreen
-// ─────────────────────────────────────────────────────────────────────────────
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +63,18 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val colors = LocalAppColors.current
+
+    // Notification Permission Launcher
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     // Bottom Sheet State
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -70,27 +88,26 @@ fun HomeScreen(
         if (hasPermissions) com.sumeet.cadence.service.RoutineMonitorService.start(context)
     }
 
-    // Load streak once
     LaunchedEffect(Unit) { viewModel.loadStreak() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ColBackground)
+            .background(colors.background)
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 100.dp)
+            contentPadding = PaddingValues(bottom = 120.dp)
         ) {
-            // ─ Header ─────────────────────────────────────────────────────
+            // ─ Header
             item {
                 HomeHeader(streak = uiState.streak, navController = navController)
             }
 
-            // ─ Permissions banner ─────────────────────────────────────────
+            // ─ Permissions banner
             if (!hasPermissions) {
                 item {
-                    Box(modifier = Modifier.padding(horizontal = 24.dp)) {
+                    Box(modifier = Modifier.padding(horizontal = Spacing.screen)) {
                         PermissionsBanner(
                             onGrantClicked = {
                                 if (!PermissionHelper.hasUsageStatsPermission(context))
@@ -100,65 +117,67 @@ fun HomeScreen(
                             }
                         )
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(Spacing.xl))
                 }
             }
 
-            // ─ Current Block Card ─────────────────────────────────────────
+            // ─ Current Block Card
             item {
                 CurrentBlockCard(
                     block = uiState.currentBlock,
                     isPomoRunning = viewModel.isPomoRunning.collectAsStateWithLifecycle().value,
                     pomoTimeLeft = viewModel.pomoTimeLeft.collectAsStateWithLifecycle().value,
-                    onPomoStart = { viewModel.startPomodoro() },
-                    onPomoPause = { viewModel.pausePomodoro() },
                     onDone = { 
                         blockToComplete = it
                         showJournalSheet = true 
                     },
                     onSkip = { viewModel.markBlockSkipped(it) }
                 )
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(Spacing.xl))
+                AppDivider(modifier = Modifier.padding(horizontal = Spacing.screen))
+                Spacer(Modifier.height(Spacing.xl))
             }
 
-            // ─ Upcoming ───────────────────────────────────────────────────
+            // ─ Upcoming Blocks
             if (uiState.upcomingBlocks.isNotEmpty()) {
                 item {
-                    SectionLabel("Upcoming", modifier = Modifier.padding(horizontal = 24.dp))
-                    Spacer(Modifier.height(16.dp))
+                    EyebrowSection("Upcoming", modifier = Modifier.padding(horizontal = Spacing.screen))
+                    Spacer(Modifier.height(Spacing.md))
                 }
                 items(uiState.upcomingBlocks) { block ->
                     UpcomingBlockRow(
                         block = block,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs)
                     )
                 }
-                item { Spacer(Modifier.height(32.dp)) }
+                item { 
+                    Spacer(Modifier.height(Spacing.xl))
+                    AppDivider(modifier = Modifier.padding(horizontal = Spacing.screen))
+                    Spacer(Modifier.height(Spacing.xl))
+                }
             }
 
-            // ─ Tasks ──────────────────────────────────────────────────────
+            // ─ Tasks
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = Spacing.screen),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SectionLabel("Tasks")
+                    EyebrowSection("Tasks", modifier = Modifier)
                     if (uiState.tasksTotal > 0) {
                         Text(
                             text = "${uiState.tasksDone}/${uiState.tasksTotal} done",
-                            style = TextStyle(
-                                fontFamily = InterFamily,
-                                fontSize = 12.sp,
-                                color = ColPrimaryAccent,
+                            style = LocalAppTypography.current.caption.copy(
+                                color = colors.primary,
                                 fontWeight = FontWeight.SemiBold
                             )
                         )
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(Spacing.sm))
             }
             items(uiState.tasks) { task ->
                 TaskRow(
@@ -166,30 +185,35 @@ fun HomeScreen(
                     onToggle = { viewModel.toggleTask(task.id) },
                     onEdit = { newText -> viewModel.updateTask(task.id, newText) },
                     onDelete = { viewModel.deleteTask(task.id) },
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs)
                 )
             }
             item {
                 AddTaskRow(
                     onAdd = { viewModel.addTask(it) },
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs)
                 )
-                Spacer(Modifier.height(32.dp))
             }
         }
         
-        // ─ Micro-Journal Bottom Sheet ─────────────────────────────────
+        // DayProgressFooter at bottom above nav
+        DayProgressFooter(
+            blocksDone = uiState.blocksDone,
+            blocksTotal = uiState.blocksTotal,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp) // Leave space for bottom nav
+        )
+        
+        // ─ Micro-Journal Bottom Sheet
         if (showJournalSheet && blockToComplete != null) {
             ModalBottomSheet(
                 onDismissRequest = { showJournalSheet = false },
                 sheetState = sheetState,
-                containerColor = ColSurface
+                containerColor = colors.surface
             ) {
                 MicroJournalSheetContent(
                     block = blockToComplete!!,
                     onSave = { note, mood ->
                         viewModel.markBlockDone(blockToComplete!!)
-                        // In a real app, we'd pass note/mood to ViewModel to save in ActivityLog
                         coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
                             if (!sheetState.isVisible) showJournalSheet = false
                         }
@@ -212,85 +236,74 @@ fun HomeScreen(
 
 @Composable
 private fun HomeHeader(streak: Int, navController: NavController) {
-    var timeText by remember { mutableStateOf("") }
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
     var greeting by remember { mutableStateOf("") }
+    
     LaunchedEffect(Unit) {
-        while (true) {
-            val now = LocalTime.now()
-            timeText = now.format(DateTimeFormatter.ofPattern("HH:mm"))
-            greeting = when (now.hour) {
-                in 5..11  -> "Good Morning"
-                in 12..17 -> "Good Afternoon"
-                in 18..21 -> "Good Evening"
-                else      -> "Late Night"
-            }
-            kotlinx.coroutines.delay(1_000)
+        val hour = LocalTime.now().hour
+        greeting = when (hour) {
+            in 5..11  -> "Good Morning"
+            in 12..17 -> "Good Afternoon"
+            in 18..21 -> "Good Evening"
+            else      -> "Late Night"
         }
     }
 
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 24.dp, end = 24.dp, top = 52.dp, bottom = 32.dp)
+            .padding(start = Spacing.screen, end = Spacing.screen, top = 52.dp, bottom = Spacing.xl),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = greeting,
-                    style = TextStyle(
-                        fontFamily = InterFamily,
-                        fontSize = 14.sp,
-                        color = TextSecondary,
-                        fontWeight = FontWeight.Medium
-                    )
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = LocalDate.now()
-                        .format(DateTimeFormatter.ofPattern("EEEE, d MMM")),
-                    style = TextStyle(
-                        fontFamily = InterFamily,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
+        Column {
+            Text(
+                text = greeting,
+                style = typo.bodyMedium.copy(color = colors.textSecondary)
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMM")),
+                style = typo.headingLarge.copy(color = colors.textPrimary)
+            )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Streak badge
+            if (streak > 0) {
+                TrendBadge(
+                    text = "$streak",
+                    positive = true
                 )
             }
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Streak badge
-                if (streak > 0) {
-                    Row(
-                        modifier = Modifier
-                            .cadenceSurface(20.dp, 4.dp)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text("🔥", fontSize = 14.sp)
-                        Text(
-                            text = "$streak",
-                            style = TextStyle(
-                                fontFamily = InterFamily,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ColSuccess
-                            )
-                        )
-                    }
-                }
-                
-                // Actions (Settings & Goals)
-                TextButton(onClick = { navController.navigate("goals") }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) {
-                    Text("🎯", fontSize = 20.sp)
-                }
-                TextButton(onClick = { navController.navigate("settings") }, contentPadding = PaddingValues(0.dp), modifier = Modifier.size(40.dp)) {
-                    Text("⚙️", fontSize = 20.sp)
-                }
+            
+            // Goals
+            IconButton(
+                onClick = { navController.navigate("goals") },
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.surface)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Flag,
+                    contentDescription = "Goals",
+                    tint = colors.textPrimary
+                )
+            }
+            
+            // Profile / Settings
+            IconButton(
+                onClick = { navController.navigate("profile") },
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.surface)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Person,
+                    contentDescription = "Profile",
+                    tint = colors.textPrimary
+                )
             }
         }
     }
@@ -305,38 +318,55 @@ fun CurrentBlockCard(
     block: RoutineBlock?,
     isPomoRunning: Boolean,
     pomoTimeLeft: Int,
-    onPomoStart: () -> Unit,
-    onPomoPause: () -> Unit,
     onDone: (RoutineBlock) -> Unit,
     onSkip: (RoutineBlock) -> Unit
 ) {
-    val accentColor = block?.let { categoryColor(it.category, LocalCadenceColors.current.isDark) } ?: ColPrimaryAccent
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    val isNeum = LocalIsNeumorphic.current
+    
+    val accentColor = block?.let { categoryColor(it.category) } ?: colors.primary
     val progress by animateFloatAsState(
         targetValue = block?.let { blockProgress(it.startTime, it.endTime) } ?: 0f,
         animationSpec = tween(600), label = "progress"
     )
 
-    Box(modifier = Modifier.padding(horizontal = 24.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .cadenceSurface(24.dp, 8.dp)
-                .padding(24.dp)
+    Box(modifier = Modifier.padding(horizontal = Spacing.screen)) {
+        AppCard(
+            modifier = Modifier.fillMaxWidth().then(
+                if (isNeum) Modifier.drawBehind {
+                    // Teal left border accent in Light mode
+                    drawLine(
+                        color = accentColor,
+                        start = Offset(0f, 20f),
+                        end = Offset(0f, size.height - 20f),
+                        strokeWidth = 6.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                } else Modifier.drawBehind {
+                    // Subtle glow in dark mode
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(accentColor.copy(alpha = 0.15f), Color.Transparent),
+                            center = Offset(size.width / 2, size.height / 2),
+                            radius = size.width
+                        )
+                    )
+                }
+            )
         ) {
             if (block == null) {
                 // Empty state
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Spacer(Modifier.height(24.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xl)) {
                     Text(
                         "No active block",
-                        style = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                        style = typo.headingMedium.copy(color = colors.textPrimary)
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Spacing.sm))
                     Text(
                         "Free time — enjoy it",
-                        style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = TextSecondary)
+                        style = typo.bodyMedium.copy(color = colors.textSecondary)
                     )
-                    Spacer(Modifier.height(24.dp))
                 }
             } else {
                 Column {
@@ -345,133 +375,62 @@ fun CurrentBlockCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = block.category.uppercase(),
-                            style = TextStyle(
-                                fontFamily = InterFamily,
-                                fontSize = 11.sp,
-                                letterSpacing = 0.1.em,
-                                color = accentColor,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
+                        CategoryChip(category = block.category)
                         Text(
                             text = minutesLeft(block.endTime),
-                            style = TextStyle(
-                                fontFamily = InterFamily,
-                                fontSize = 13.sp,
-                                color = TextSecondary,
-                                fontWeight = FontWeight.Medium
-                            )
+                            style = typo.bodyMedium.copy(color = colors.textSecondary, fontWeight = FontWeight.Medium)
                         )
                     }
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(Spacing.lg))
 
-                    Text(
-                        text = block.label,
-                        style = TextStyle(
-                            fontFamily = InterFamily,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Spacer(Modifier.height(6.dp))
-
-                    Text(
-                        text = "${formatTime(block.startTime)}  to  ${formatTime(block.endTime)}",
-                        style = TextStyle(
-                            fontFamily = InterFamily,
-                            fontSize = 14.sp,
-                            color = TextSecondary,
-                            fontWeight = FontWeight.Medium
-                        )
-                    )
-
-                    Spacer(Modifier.height(32.dp))
-
-                    // Progress Track or Pomodoro
-                    if (isPomoRunning || pomoTimeLeft < 25 * 60) {
-                        // Show Pomodoro Timer
-                        val mins = pomoTimeLeft / 60
-                        val secs = pomoTimeLeft % 60
-                        val pomoProgress = pomoTimeLeft.toFloat() / (25 * 60)
-                        
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = String.format("%02d:%02d", mins, secs),
-                                style = TextStyle(fontFamily = InterFamily, fontSize = 48.sp, fontWeight = FontWeight.Bold, color = accentColor)
+                                text = block.label,
+                                style = typo.displayMedium.copy(color = colors.textPrimary),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.height(16.dp))
-                            Box(
-                                modifier = Modifier.fillMaxWidth().height(8.dp).background(ColBackground.copy(alpha = 0.4f), CircleShape)
-                            ) {
-                                Box(modifier = Modifier.fillMaxWidth(pomoProgress).fillMaxHeight().background(accentColor, CircleShape))
-                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${block.startTime} — ${block.endTime}",
+                                style = typo.monoNumbers.copy(color = colors.textSecondary)
+                            )
                         }
-                    } else {
-                        // Standard Progress Track
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(8.dp).background(ColBackground.copy(alpha = 0.4f), CircleShape)
-                        ) {
-                            Box(modifier = Modifier.fillMaxWidth(progress).fillMaxHeight().background(accentColor, CircleShape))
-                        }
+                        
+                        // 56dp Circular Progress
+                        CircularProgressRing(
+                            progress = progress,
+                            size = 56.dp,
+                            strokeWidth = 6.dp,
+                            color = accentColor
+                        )
                     }
 
-                    Spacer(Modifier.height(32.dp))
+                    Spacer(Modifier.height(Spacing.lg))
+                    AppProgressBar(progress = progress, color = accentColor)
+                    Spacer(Modifier.height(Spacing.lg))
+                    Divider(color = colors.outline, thickness = 0.5.dp)
+                    Spacer(Modifier.height(Spacing.sm))
 
-                    // Buttons
-                    if (isPomoRunning) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { onSkip(block) }) {
+                            Text("Skip", style = typo.labelLarge.copy(color = colors.textSecondary))
+                        }
+                        Spacer(Modifier.width(Spacing.sm))
                         Button(
-                            onClick = onPomoPause,
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ColWarning, contentColor = ColBackground)
+                            onClick = { onDone(block) },
+                            colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                            shape = RoundedCornerShape(Radius.full)
                         ) {
-                            Text("Pause Focus", style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-                        }
-                    } else if (pomoTimeLeft % 60 == 0 && pomoTimeLeft >= 15 * 60) {
-                        // Assuming if it's a multiple of 60 and > 15 mins, it's roughly the start state
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
-                            Button(
-                                onClick = { onSkip(block) },
-                                modifier = Modifier.weight(1f).height(48.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ColBackground.copy(alpha = 0.5f), contentColor = TextSecondary)
-                            ) {
-                                Text("Skip", style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-                            }
-                            Button(
-                                onClick = onPomoStart,
-                                modifier = Modifier.weight(1f).height(48.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = ColBackground)
-                            ) {
-                                Text("Start Focus", style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-                            }
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
-                            Button(
-                                onClick = onPomoStart,
-                                modifier = Modifier.weight(1f).height(48.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ColBackground.copy(alpha = 0.5f), contentColor = TextSecondary)
-                            ) {
-                                Text("Resume", style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-                            }
-                            Button(
-                                onClick = { onDone(block) },
-                                modifier = Modifier.weight(1f).height(48.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ColSuccess, contentColor = ColBackground)
-                            ) {
-                                Text("Done", style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-                            }
+                            Text("Complete", style = typo.labelLarge.copy(color = colors.onPrimary))
                         }
                     }
                 }
@@ -481,62 +440,54 @@ fun CurrentBlockCard(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Upcoming Block Row
+// Upcoming Blocks
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
 fun UpcomingBlockRow(block: RoutineBlock, modifier: Modifier = Modifier) {
-    val color = categoryColor(block.category, LocalCadenceColors.current.isDark)
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    val catColor = categoryColor(block.category)
+    
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .cadenceSurface(16.dp, 6.dp)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(color)
-            )
-            Column {
-                Text(
-                    text = block.label,
-                    style = TextStyle(
-                        fontFamily = InterFamily,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = block.category.uppercase(),
-                    style = TextStyle(
-                        fontFamily = InterFamily,
-                        fontSize = 10.sp,
-                        color = TextSecondary,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.05.em
+        // Time column
+        Column(modifier = Modifier.width(56.dp)) {
+            Text(block.startTime, style = typo.monoNumbers.copy(color = colors.textPrimary))
+        }
+        
+        AppCard(
+            modifier = Modifier.weight(1f).padding(start = 8.dp),
+            cornerRadius = Radius.md
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    CategoryDot(category = block.category, size = 10.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = block.label,
+                        style = typo.bodyMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.Medium),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
+                }
+                
+                // Duration pill
+                val start = LocalTime.parse(block.startTime.take(5), DateTimeFormatter.ofPattern("HH:mm"))
+                val end = LocalTime.parse(block.endTime.take(5), DateTimeFormatter.ofPattern("HH:mm"))
+                val duration = java.time.Duration.between(start, end).toMinutes()
+                
+                Text(
+                    text = "${duration}m",
+                    style = typo.caption.copy(color = colors.textSecondary)
                 )
             }
         }
-
-        Text(
-            text = formatTime(block.startTime),
-            style = TextStyle(
-                fontFamily = InterFamily,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = TextSecondary
-            )
-        )
     }
 }
 
@@ -546,172 +497,158 @@ fun UpcomingBlockRow(block: RoutineBlock, modifier: Modifier = Modifier) {
 
 @Composable
 fun TaskRow(
-    task: Task, 
-    onToggle: () -> Unit, 
-    onEdit: (String) -> Unit, 
-    onDelete: () -> Unit, 
+    task: Task,
+    onToggle: () -> Unit,
+    onEdit: (String) -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDone = task.done
-    val textColor by animateColorAsState(
-        targetValue = if (isDone) TextSecondary.copy(alpha = 0.5f) else TextPrimary,
-        animationSpec = tween(200), label = "taskColor"
-    )
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    var isEditing by remember { mutableStateOf(false) }
+    var editText by remember { mutableStateOf(task.text) }
 
-    var showEditDialog by remember { mutableStateOf(false) }
-    var editValue by remember(task.text) { mutableStateOf(task.text) }
-
-    if (showEditDialog) {
-        AlertDialog(
-            onDismissRequest = { showEditDialog = false },
-            title = { Text("Edit Task", style = TextStyle(color = TextPrimary)) },
-            text = {
-                BasicTextField(
-                    value = editValue,
-                    onValueChange = { editValue = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(ColBackground)
-                        .padding(16.dp),
-                    textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
-                    cursorBrush = SolidColor(ColPrimaryAccent)
+    AppCard(modifier = modifier, cornerRadius = Radius.md) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = if (task.done) Icons.Outlined.CheckCircle else Icons.Outlined.Circle,
+                    contentDescription = "Toggle",
+                    tint = if (task.done) colors.primary else colors.textMuted
                 )
-            },
-            confirmButton = {
-                TextButton(onClick = { 
-                    if (editValue.isNotBlank()) onEdit(editValue)
-                    showEditDialog = false 
-                }) { Text("Save", color = ColPrimaryAccent) }
-            },
-            dismissButton = {
-                TextButton(onClick = { 
-                    onDelete()
-                    showEditDialog = false 
-                }) { Text("Delete", color = ColDanger) }
-            },
-            containerColor = ColSurface
-        )
-    }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .cadenceSurface(12.dp, 4.dp)
-            .clickable { onToggle() }
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .background(if (isDone) ColSuccess else ColBackground.copy(alpha = 0.4f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (isDone) {
-                Text("✓", style = TextStyle(fontSize = 14.sp, color = ColBackground, fontWeight = FontWeight.Bold))
             }
-        }
-
-        Spacer(Modifier.width(16.dp))
-
-        Text(
-            text = task.text,
-            style = TextStyle(
-                fontFamily = InterFamily,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = textColor,
-                textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
-            ),
-            modifier = Modifier.weight(1f)
-        )
-        
-        // Edit button
-        TextButton(
-            onClick = { showEditDialog = true },
-            contentPadding = PaddingValues(0.dp),
-            modifier = Modifier.size(32.dp)
-        ) {
-            Text("✏️", fontSize = 16.sp)
+            Spacer(Modifier.width(8.dp))
+            
+            if (isEditing) {
+                BasicTextField(
+                    value = editText,
+                    onValueChange = { editText = it },
+                    modifier = Modifier.weight(1f),
+                    textStyle = typo.bodyMedium.copy(color = colors.textPrimary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            isEditing = false
+                            if (editText.isNotBlank() && editText != task.text) onEdit(editText)
+                        }
+                    )
+                )
+            } else {
+                Text(
+                    text = task.text,
+                    modifier = Modifier.weight(1f).clickable { isEditing = true },
+                    style = typo.bodyMedium.copy(
+                        color = if (task.done) colors.textMuted else colors.textPrimary,
+                        textDecoration = if (task.done) TextDecoration.LineThrough else null
+                    )
+                )
+            }
+            
+            // Star priority icon (placeholder for now)
+            IconButton(onClick = {}, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Outlined.StarBorder,
+                    contentDescription = "Priority",
+                    tint = colors.textMuted
+                )
+            }
         }
     }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Add Task Row
-// ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
 fun AddTaskRow(onAdd: (String) -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    val isNeum = LocalIsNeumorphic.current
     var text by remember { mutableStateOf("") }
     
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .cadenceSurface(12.dp, 4.dp)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .then(
+                if (isNeum)
+                    Modifier.neumorphicInset(Radius.md)
+                else
+                    Modifier
+                        .clip(RoundedCornerShape(Radius.md))
+                        .background(colors.surface)
+                        .border(1.dp, colors.outline.copy(alpha = 0.3f), RoundedCornerShape(Radius.md))
+            )
+            .padding(horizontal = Spacing.md, vertical = Spacing.md)
     ) {
-        Text(
-            "+",
-            style = TextStyle(
-                fontFamily = InterFamily,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = ColPrimaryAccent
-            ),
-            modifier = Modifier.padding(end = 16.dp)
-        )
         BasicTextField(
             value = text,
             onValueChange = { text = it },
-            modifier = Modifier.weight(1f),
-            textStyle = TextStyle(
-                fontFamily = InterFamily, 
-                fontSize = 15.sp, 
-                fontWeight = FontWeight.Medium,
-                color = TextPrimary
-            ),
-            cursorBrush = SolidColor(ColPrimaryAccent),
-            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            textStyle = typo.bodyMedium.copy(color = colors.textPrimary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = {
-                if (text.isNotBlank()) { onAdd(text.trim()); text = "" }
-            }),
-            decorationBox = { inner ->
-                if (text.isEmpty()) {
-                    Text(
-                        "Add a new task...",
-                        style = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextSecondary)
-                    )
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    if (text.isNotBlank()) {
+                        onAdd(text)
+                        text = ""
+                    }
                 }
-                inner()
+            ),
+            decorationBox = { innerTextField ->
+                if (text.isEmpty()) {
+                    Text("Add a task...", style = typo.bodyMedium.copy(color = colors.textMuted))
+                }
+                innerTextField()
             }
         )
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Section Label
+// Day Progress Footer
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = TextStyle(
-            fontFamily = InterFamily,
-            fontSize = 16.sp,
-            color = TextPrimary,
-            fontWeight = FontWeight.Bold
-        ),
+fun DayProgressFooter(blocksDone: Int, blocksTotal: Int, modifier: Modifier = Modifier) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    val isNeum = LocalIsNeumorphic.current
+    
+    val progress = if (blocksTotal > 0) blocksDone.toFloat() / blocksTotal.toFloat() else 0f
+    
+    Box(
         modifier = modifier
-    )
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.screen)
+            .then(
+                if (isNeum)
+                    Modifier.neumorphicSurface(Radius.full)
+                else
+                    Modifier
+                        .clip(RoundedCornerShape(Radius.full))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.outline, RoundedCornerShape(Radius.full))
+            )
+            .padding(horizontal = Spacing.lg, vertical = Spacing.md)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Day Progress", style = typo.labelLarge.copy(color = colors.textPrimary))
+            Spacer(Modifier.width(16.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                AppProgressBar(progress = progress, color = colors.primary)
+            }
+            Spacer(Modifier.width(16.dp))
+            Text("$blocksDone/$blocksTotal", style = typo.monoNumbers.copy(color = colors.textSecondary))
+        }
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Micro-Journal Bottom Sheet Content
+// Micro-Journal Bottom Sheet
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -720,85 +657,85 @@ fun MicroJournalSheetContent(
     onSave: (String, String) -> Unit,
     onSkip: () -> Unit
 ) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
     var note by remember { mutableStateOf("") }
-    var selectedMood by remember { mutableStateOf("") }
-    val moods = listOf("🚀 Productive", "😎 Flow", "😴 Tired", "🧠 Hard")
+    var selectedMood by remember { mutableStateOf<String?>(null) }
+    val moods = listOf("🔥", "👍", "😐", "🥱", "👎")
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(24.dp)
+            .padding(Spacing.screen)
     ) {
         Text(
-            text = "Great job finishing ${block.label}!",
-            style = TextStyle(fontFamily = InterFamily, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+            text = "Block Complete",
+            style = typo.headingLarge.copy(color = colors.textPrimary)
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
-            text = "Take a second to reflect on this session.",
-            style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = TextSecondary)
+            text = "How did '${block.label}' go?",
+            style = typo.bodyMedium.copy(color = colors.textSecondary)
         )
         
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(Spacing.xl))
         
-        // Mood Tags
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             moods.forEach { mood ->
-                val isSelected = selectedMood == mood
+                val isSelected = mood == selectedMood
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (isSelected) ColPrimaryAccent else ColBackground)
-                        .clickable { selectedMood = mood }
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) colors.primary.copy(alpha = 0.2f) else Color.Transparent)
+                        .clickable { selectedMood = mood },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(mood, style = TextStyle(color = if (isSelected) ColBackground else TextPrimary, fontWeight = FontWeight.Medium))
+                    Text(mood, fontSize = 24.sp)
                 }
             }
         }
         
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(Spacing.xl))
         
-        // Note Field
         BasicTextField(
             value = note,
             onValueChange = { note = it },
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(ColBackground)
-                .padding(16.dp)
-                .heightIn(min = 100.dp),
-            textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
-            cursorBrush = SolidColor(ColPrimaryAccent),
-            decorationBox = { inner ->
-                if (note.isEmpty()) Text("Any quick thoughts?", style = TextStyle(color = TextSecondary))
-                inner()
+                .height(100.dp)
+                .clip(RoundedCornerShape(Radius.md))
+                .background(colors.surface)
+                .padding(Spacing.md),
+            textStyle = typo.bodyMedium.copy(color = colors.textPrimary),
+            decorationBox = { innerTextField ->
+                if (note.isEmpty()) {
+                    Text("Add a quick note... (optional)", style = typo.bodyMedium.copy(color = colors.textMuted))
+                }
+                innerTextField()
             }
         )
         
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(Spacing.xxl))
         
-        // Action Buttons
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(
-                onClick = onSkip,
-                modifier = Modifier.weight(1f).height(48.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ColBackground, contentColor = TextSecondary)
-            ) {
-                Text("Skip", style = TextStyle(fontWeight = FontWeight.SemiBold))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(onClick = onSkip) {
+                Text("Skip", style = typo.labelLarge.copy(color = colors.textSecondary))
             }
+            Spacer(Modifier.width(8.dp))
             Button(
-                onClick = { onSave(note, selectedMood) },
-                modifier = Modifier.weight(1f).height(48.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ColSuccess, contentColor = ColBackground)
+                onClick = { onSave(note, selectedMood ?: "") },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.primary)
             ) {
-                Text("Save & Complete", style = TextStyle(fontWeight = FontWeight.SemiBold))
+                Text("Save", style = typo.labelLarge.copy(color = colors.onPrimary))
             }
         }
-        
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Spacing.xxl))
     }
 }

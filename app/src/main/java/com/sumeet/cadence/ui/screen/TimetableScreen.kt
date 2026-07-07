@@ -1,262 +1,254 @@
 package com.sumeet.cadence.ui.screen
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumeet.cadence.data.model.RoutineBlock
-import com.sumeet.cadence.ui.component.cadenceSurface
+import com.sumeet.cadence.ui.component.*
 import com.sumeet.cadence.ui.theme.*
 import com.sumeet.cadence.ui.viewmodel.HomeViewModel
-import com.sumeet.cadence.util.formatTime
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val allBlocks = uiState.allBlocks.sortedBy { it.startTime }
-
-    Column(
+    
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    
+    var blockToEdit by remember { mutableStateOf<RoutineBlock?>(null) }
+    var showBlockEditor by remember { mutableStateOf(false) }
+    
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ColBackground)
+            .background(colors.background)
     ) {
-        // Header
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, top = 52.dp, bottom = 24.dp)
-        ) {
-            Text(
-                text = "Today's Schedule",
-                style = TextStyle(
-                    fontFamily = InterFamily,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "${uiState.blocksDone} of ${uiState.blocksTotal} blocks completed",
-                style = TextStyle(
-                    fontFamily = InterFamily,
-                    fontSize = 14.sp,
-                    color = TextSecondary,
-                    fontWeight = FontWeight.Medium
-                )
-            )
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
-        ) {
-            items(allBlocks) { block ->
-                val isCompleted = uiState.completedBlockIds.contains(block.id)
-                val isActive = block.id == uiState.currentBlock?.id
-
-                TimetableBlockRow(
-                    block = block,
-                    isCompleted = isCompleted,
-                    isActive = isActive,
-                    onEdit = { updatedBlock -> viewModel.updateBlock(updatedBlock) },
-                    onDelete = { viewModel.deleteBlock(block.id) }
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = Spacing.screen, end = Spacing.screen, top = 52.dp, bottom = Spacing.xl),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Schedule",
+                    style = typo.headingLarge.copy(color = colors.textPrimary)
                 )
                 
-                // Add a small connecting line between blocks (unless it's the last one)
-                if (block != allBlocks.last()) {
-                    Box(
-                        modifier = Modifier
-                            .padding(start = 28.dp)
-                            .width(2.dp)
-                            .height(24.dp)
-                            .background(if (isCompleted) ColSuccess.copy(alpha = 0.5f) else ColSurface)
+                // Add block button
+                IconButton(onClick = { 
+                    blockToEdit = null
+                    showBlockEditor = true 
+                }, modifier = Modifier
+                    .clip(RoundedCornerShape(Radius.full))
+                    .background(colors.surface)) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Block", tint = colors.textPrimary)
+                }
+            }
+            
+            // Week Strip
+            WeekStrip()
+            
+            Spacer(Modifier.height(Spacing.xxl))
+            
+            // Timetable list
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(bottom = 120.dp)
+            ) {
+                items(allBlocks) { block ->
+                    val isCurrent = block.id == uiState.currentBlock?.id
+                    val isPast = uiState.completedBlockIds.contains(block.id)
+                    
+                    ScheduleBlockRow(
+                        block = block,
+                        isCurrent = isCurrent,
+                        isPast = isPast,
+                        onClick = { 
+                            blockToEdit = block 
+                            showBlockEditor = true
+                        }
                     )
                 }
             }
-            item { Spacer(Modifier.height(100.dp)) }
+        }
+        
+        // Edit/Delete Dialog
+        if (showBlockEditor) {
+            RoutineBlockEditorSheet(
+                initialBlock = blockToEdit,
+                onDismiss = { showBlockEditor = false },
+                onSave = { newBlock ->
+                    if (blockToEdit == null) {
+                        viewModel.addBlock(newBlock)
+                    } else {
+                        viewModel.updateBlock(newBlock)
+                    }
+                    showBlockEditor = false
+                },
+                onDelete = { blockId ->
+                    viewModel.deleteBlock(blockId)
+                    showBlockEditor = false
+                }
+            )
         }
     }
 }
 
 @Composable
-fun TimetableBlockRow(
-    block: RoutineBlock, 
-    isCompleted: Boolean, 
-    isActive: Boolean,
-    onEdit: (RoutineBlock) -> Unit,
-    onDelete: () -> Unit
-) {
-    val baseColor = categoryColor(block.category, LocalCadenceColors.current.isDark)
-    val cardColor = when {
-        isActive -> baseColor.copy(alpha = 0.15f)
-        isCompleted -> ColSurface.copy(alpha = 0.5f)
-        else -> ColSurface
-    }
+private fun WeekStrip() {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
     
-    val textColor = when {
-        isActive -> baseColor
-        isCompleted -> TextSecondary
-        else -> TextPrimary
-    }
-
-    var showEditDialog by remember { mutableStateOf(false) }
-    var editLabel by remember(block.label) { mutableStateOf(block.label) }
-    var editStart by remember(block.startTime) { mutableStateOf(block.startTime) }
-    var editEnd by remember(block.endTime) { mutableStateOf(block.endTime) }
-    var editCategory by remember(block.category) { mutableStateOf(block.category) }
-
-    if (showEditDialog) {
-        AlertDialog(
-            onDismissRequest = { showEditDialog = false },
-            title = { Text("Edit Routine Block", style = TextStyle(color = TextPrimary)) },
-            text = { 
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BasicTextField(
-                        value = editLabel,
-                        onValueChange = { editLabel = it },
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ColBackground).padding(16.dp),
-                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
-                        cursorBrush = SolidColor(ColPrimaryAccent)
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BasicTextField(
-                            value = editStart,
-                            onValueChange = { editStart = it },
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(ColBackground).padding(16.dp),
-                            textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
-                            cursorBrush = SolidColor(ColPrimaryAccent)
-                        )
-                        BasicTextField(
-                            value = editEnd,
-                            onValueChange = { editEnd = it },
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(ColBackground).padding(16.dp),
-                            textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
-                            cursorBrush = SolidColor(ColPrimaryAccent)
-                        )
-                    }
-                    BasicTextField(
-                        value = editCategory,
-                        onValueChange = { editCategory = it },
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(ColBackground).padding(16.dp),
-                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = TextPrimary),
-                        cursorBrush = SolidColor(ColPrimaryAccent)
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { 
-                    if (editLabel.isNotBlank()) {
-                        onEdit(block.copy(
-                            label = editLabel, 
-                            startTime = editStart, 
-                            endTime = editEnd, 
-                            category = editCategory
-                        ))
-                    }
-                    showEditDialog = false 
-                }) { Text("Save", color = ColPrimaryAccent) }
-            },
-            dismissButton = {
-                TextButton(onClick = { 
-                    onDelete()
-                    showEditDialog = false 
-                }) { Text("Delete", color = ColDanger) }
-            },
-            containerColor = ColSurface
-        )
-    }
-
+    val today = LocalDate.now()
+    val days = (0..6).map { today.plusDays(it.toLong()) }
+    
+    // For now, hardcode the first day as selected
+    var selectedDate by remember { mutableStateOf(today) }
+    
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.screen),
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Timeline node
-        Box(
-            modifier = Modifier
-                .width(56.dp)
-                .padding(end = 16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        days.forEach { date ->
+            val isSelected = date == selectedDate
+            val dayName = date.format(DateTimeFormatter.ofPattern("EEE")).take(1)
+            val dayNum = date.dayOfMonth.toString()
+            
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(Radius.full))
+                    .background(if (isSelected) colors.primary else Color.Transparent)
+                    .clickable { selectedDate = date }
+                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    text = formatTime(block.startTime),
-                    style = TextStyle(
-                        fontFamily = InterFamily,
-                        fontSize = 12.sp,
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isActive) baseColor else TextSecondary
+                    text = dayName,
+                    style = typo.caption.copy(color = if (isSelected) colors.onPrimary else colors.textMuted)
+                )
+                Text(
+                    text = dayNum,
+                    style = typo.bodyMedium.copy(
+                        color = if (isSelected) colors.onPrimary else colors.textPrimary,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     )
                 )
             }
         }
+    }
+}
 
-        // Card
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .cadenceSurface(16.dp, 4.dp, cardColor)
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+@Composable
+private fun ScheduleBlockRow(block: RoutineBlock, isCurrent: Boolean, isPast: Boolean, onClick: () -> Unit) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    val catColor = categoryColor(block.category)
+    
+    val opacity = if (isPast && !isCurrent) 0.5f else 1f
+    
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.screen, vertical = Spacing.sm)
+            // Apply opacity if past
+            .drawBehind { /* custom alpha applies to children usually, but we'll handle colors */ },
+        verticalAlignment = Alignment.Top
+    ) {
+        // Time Column
+        Column(
+            modifier = Modifier.width(60.dp).padding(top = 16.dp),
+            horizontalAlignment = Alignment.Start
         ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(if (isCompleted) ColSuccess else baseColor)
+            Text(
+                text = block.startTime,
+                style = typo.monoNumbers.copy(
+                    color = colors.textPrimary.copy(alpha = opacity),
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
+                )
             )
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = block.label,
-                    style = TextStyle(
-                        fontFamily = InterFamily,
-                        fontSize = 15.sp,
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                        color = textColor
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = block.endTime,
+                style = typo.caption.copy(color = colors.textMuted.copy(alpha = opacity))
+            )
+        }
+        
+        // Block Card
+        AppCard(
+            modifier = Modifier.weight(1f).then(
+                if (isCurrent) Modifier.border(2.dp, colors.primary, RoundedCornerShape(Radius.lg))
+                else Modifier
+            ).clickable { onClick() },
+            cornerRadius = Radius.lg
+        ) {
+            Row(modifier = Modifier.fillMaxWidth().padding(start = Spacing.md)) {
+                // Left border accent
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(Radius.full))
+                        .background(catColor.copy(alpha = opacity))
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (isCompleted) "Done" else "${formatTime(block.startTime)} - ${formatTime(block.endTime)}",
-                    style = TextStyle(
-                        fontFamily = InterFamily,
-                        fontSize = 12.sp,
-                        color = if (isCompleted) ColSuccess else TextSecondary,
-                        fontWeight = if (isCompleted) FontWeight.Bold else FontWeight.Medium
+                
+                Spacer(Modifier.width(Spacing.md))
+                
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = block.label,
+                        style = typo.bodyLarge.copy(
+                            color = colors.textPrimary.copy(alpha = opacity),
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                )
-            }
-            
-            Spacer(Modifier.weight(1f))
-            
-            // Edit button
-            TextButton(
-                onClick = { showEditDialog = true },
-                contentPadding = PaddingValues(0.dp),
-                modifier = Modifier.size(32.dp)
-            ) {
-                Text("✏️", fontSize = 14.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = block.category.uppercase(),
+                        style = typo.caption.copy(
+                            color = catColor.copy(alpha = opacity),
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        )
+                    )
+                }
             }
         }
     }

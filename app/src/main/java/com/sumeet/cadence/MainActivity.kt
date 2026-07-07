@@ -12,6 +12,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumeet.cadence.data.AppPreferences
+import com.sumeet.cadence.data.sync.SyncManager
 import com.sumeet.cadence.ui.screen.MainScaffold
 import com.sumeet.cadence.ui.theme.TrackerTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -21,9 +22,13 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var prefs: AppPreferences
+    @Inject lateinit var syncManager: SyncManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        
+        syncManager.syncAll()
+        
         enableEdgeToEdge()
         setContent {
             val themeMode = prefs.themeMode.collectAsStateWithLifecycle().value

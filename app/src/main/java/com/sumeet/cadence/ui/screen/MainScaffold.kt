@@ -1,107 +1,210 @@
 package com.sumeet.cadence.ui.screen
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavController
+import androidx.navigation.*
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
-import com.sumeet.cadence.ui.theme.ColBackground
-import com.sumeet.cadence.ui.theme.ColPrimaryAccent
-import com.sumeet.cadence.ui.theme.ColSurface
-import com.sumeet.cadence.ui.theme.TextSecondary
+import androidx.navigation.compose.*
+import com.sumeet.cadence.ui.theme.*
 
-sealed class Screen(val route: String, val icon: String, val label: String) {
-    object Home : Screen("home", "🏠", "Home")
-    object Timetable : Screen("timetable", "🗓️", "Schedule")
-    object Stats : Screen("stats", "📊", "Stats")
-    
-    // Hidden from Bottom Nav
-    object Briefing : Screen("briefing", "", "")
-    object Settings : Screen("settings", "", "")
-    object Goals : Screen("goals", "", "")
+// ─────────────────────────────────────────────────────────────────────────────
+// Screen destinations
+// ─────────────────────────────────────────────────────────────────────────────
+
+data class NavTab(
+    val route:        String,
+    val label:        String,
+    val iconFilled:   ImageVector,
+    val iconOutlined: ImageVector,
+)
+
+val navTabs = listOf(
+    NavTab("home",     "Home",     Icons.Filled.Home,          Icons.Outlined.Home),
+    NavTab("schedule", "Schedule", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+    NavTab("stats",    "Stats",    Icons.Filled.BarChart,      Icons.Outlined.BarChart),
+)
+
+sealed class Screen(val route: String) {
+    object Home     : Screen("home")
+    object Schedule : Screen("schedule")
+    object Stats    : Screen("stats")
+    object Focus    : Screen("focus")
+    object Profile  : Screen("profile")
+    // Extra screens (no bottom nav)
+    object Briefing  : Screen("briefing")
+    object Goals     : Screen("goals")
+    object Timetable : Screen("timetable")   // legacy alias
+    object Settings  : Screen("settings")   // legacy alias → Profile
+    object AppWhitelist : Screen("appWhitelist")
 }
 
-val bottomNavItems = listOf(Screen.Home, Screen.Timetable, Screen.Stats)
+// ─────────────────────────────────────────────────────────────────────────────
+// AppBottomNavigation — sliding pill indicator
+// ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun MainScaffold() {
-    val navController = rememberNavController()
+fun AppBottomNavigation(
+    navController: NavController,
+    modifier: Modifier = Modifier
+) {
+    val colors    = LocalAppColors.current
+    val typo      = LocalAppTypography.current
+    val isNeum    = LocalIsNeumorphic.current
+    val density   = LocalDensity.current
 
-    Scaffold(
-        bottomBar = {
-            Column {
-                Divider(color = ColSurface, thickness = 1.dp)
-                NavigationBar(
-                    containerColor = ColBackground,
-                    contentColor = ColPrimaryAccent,
-                    tonalElevation = 0.dp
-                ) {
-                    val navBackStackEntry by navController.currentBackStackEntryAsState()
-                    val currentDestination = navBackStackEntry?.destination
+    val navBackStack by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStack?.destination?.route
 
-                    bottomNavItems.forEach { screen ->
-                        val selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true
-                        NavigationBarItem(
-                            icon = { Text(screen.icon, color = if (selected) Color.White else TextSecondary) },
-                            label = { 
-                                Text(
-                                    text = screen.label, 
-                                    color = if (selected) ColPrimaryAccent else TextSecondary 
-                                ) 
-                            },
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(screen.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
+    val selectedIndex = navTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+
+    // Track the X offset of each tab for the sliding pill
+    val tabOffsets = remember { mutableStateMapOf<Int, Float>() }
+    val tabWidths  = remember { mutableStateMapOf<Int, Float>() }
+
+    // Animated pill X position
+    val pillX by animateDpAsState(
+        targetValue   = with(density) { (tabOffsets[selectedIndex] ?: 0f).toDp() + (tabWidths[selectedIndex] ?: 0f).toDp() / 2 - 12.dp },
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
+        label         = "pillX"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (isNeum) {
+                    // Light mode: nav bar blends with background, pill indicator only
+                    Modifier.background(colors.background)
+                } else {
+                    Modifier.background(colors.surfaceHigh)
+                }
+            )
+            .navigationBarsPadding()
+            .height(64.dp)
+    ) {
+        // Sliding pill indicator (sits above icons)
+        Box(
+            modifier = Modifier
+                .offset(x = pillX, y = 6.dp)
+                .width(24.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(Radius.full))
+                .background(colors.primary)
+        )
+
+        Row(
+            modifier              = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment     = Alignment.CenterVertically
+        ) {
+            navTabs.forEachIndexed { index, tab ->
+                val isSelected = tab.route == currentRoute
+                val iconColor  = if (isSelected) colors.primary else colors.textMuted
+                val icon       = if (isSelected) tab.iconFilled else tab.iconOutlined
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable {
+                            navController.navigate(tab.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
                                 }
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                unselectedIconColor = TextSecondary,
-                                selectedTextColor = ColPrimaryAccent,
-                                unselectedTextColor = TextSecondary,
-                                indicatorColor = ColSurface
-                            )
+                                launchSingleTop = true
+                                restoreState    = true
+                            }
+                        }
+                        .onGloballyPositioned { coords ->
+                            tabOffsets[index] = coords.positionInParent().x
+                            tabWidths[index]  = coords.size.width.toFloat()
+                        }
+                        .padding(top = 10.dp),
+                    horizontalAlignment   = Alignment.CenterHorizontally,
+                    verticalArrangement   = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector       = icon,
+                        contentDescription = tab.label,
+                        tint              = iconColor,
+                        modifier          = Modifier.size(22.dp)
+                    )
+                    if (isSelected) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text     = tab.label,
+                            style    = typo.caption.copy(color = colors.primary),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = Screen.Home.route,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(ColBackground)
-        ) {
-            composable(Screen.Briefing.route) { 
-                MorningBriefingScreen(onStartDay = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Briefing.route) { inclusive = true }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MainScaffold — wires NavHost + AppBottomNavigation
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun MainScaffold() {
+    val navController = rememberNavController()
+    val colors        = LocalAppColors.current
+
+    Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Content area
+            Box(modifier = Modifier.weight(1f)) {
+                NavHost(
+                    navController    = navController,
+                    startDestination = Screen.Home.route,
+                    modifier         = Modifier.fillMaxSize()
+                ) {
+                    composable(Screen.Home.route)     { HomeScreen(navController) }
+                    composable(Screen.Schedule.route) { TimetableScreen() }
+                    // Alias for legacy routes
+                    composable(Screen.Timetable.route) { TimetableScreen() }
+                    composable(Screen.Stats.route)    { StatsScreen(navController) }
+                    composable(Screen.Focus.route)    { FocusScreen(navController) }
+                    composable(Screen.Profile.route)  { ProfileScreen(navController) }
+                    // Legacy / extra screens
+                    composable(Screen.Goals.route)    { GoalsScreen(onBack = { navController.popBackStack() }) }
+                    composable(Screen.Briefing.route) {
+                        MorningBriefingScreen(onStartDay = {
+                            navController.navigate(Screen.Home.route) {
+                                popUpTo(Screen.Briefing.route) { inclusive = true }
+                            }
+                        })
                     }
-                }) 
+                    composable(Screen.AppWhitelist.route) { AppWhitelistScreen(navController) }
+                }
             }
-            composable(Screen.Home.route) { HomeScreen(navController) }
-            composable(Screen.Timetable.route) { TimetableScreen() }
-            composable(Screen.Stats.route) { StatsScreen() }
-            composable(Screen.Settings.route) { SettingsScreen(onBack = { navController.popBackStack() }) }
-            composable(Screen.Goals.route) { GoalsScreen(onBack = { navController.popBackStack() }) }
+
+            // Bottom Nav
+            AppBottomNavigation(navController = navController)
         }
     }
 }

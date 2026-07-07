@@ -2,75 +2,127 @@ package com.sumeet.cadence.data.repository
 
 import android.util.Log
 import com.sumeet.cadence.data.SupabaseClient
+import com.sumeet.cadence.data.local.dao.TaskDao
+import com.sumeet.cadence.data.local.entity.TaskEntity
+import com.sumeet.cadence.data.local.entity.toEntity
 import com.sumeet.cadence.data.model.Task
 import io.github.jan.supabase.postgrest.from
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class TaskRepository @Inject constructor() {
-
+class TaskRepository @Inject constructor(
+    private val dao: TaskDao
+) {
     private val TAG = "TaskRepository"
     private val db get() = SupabaseClient.client
+    private val bgScope = CoroutineScope(Dispatchers.IO)
 
-    suspend fun getTasksForDate(dateKey: String): List<Task> {
-        Log.d(TAG, "Fetching tasks for date: $dateKey")
-        return try {
-            val result = db.from("tasks")
-                .select { filter { eq("date_key", dateKey) } }
-                .decodeList<Task>()
-                .sortedBy { it.createdAt }
-            Log.d(TAG, "Fetched ${result.size} tasks for $dateKey")
-            result
-        } catch (e: Exception) {
-            Log.e(TAG, "Error fetching tasks for $dateKey: ${e::class.simpleName}: ${e.message}", e)
-            emptyList()
+    // ─── Read (always Room) ───────────────────────────────────────────────────
+
+    /**
+     * Reactive Flow: today's tasks + incomplete rolled-over tasks from prior days.
+     * Combined into a single observable list — UI updates automatically.
+     */
+    fun getTasksFlow(dateKey: String): Flow<List<Task>> =
+        dao.getTasksForDate(dateKey).map { todayEntities ->
+            todayEntities.map { it.toModel() }
         }
+
+    /**
+     * One-shot: today's tasks PLUS rollover tasks from previous days.
+     * Used on app startup to populate the ViewModel.
+     */
+    suspend fun getTasksForDate(dateKey: String): List<Task> {
+        val todayTasks    = dao.getTasksForDateOnce(dateKey).map { it.toModel() }
+        val rolloverTasks = dao.getIncompleteTasksBefore(dateKey).map {
+            it.toModel().copy(carriedOver = true)
+        }
+        return (rolloverTasks + todayTasks).distinctBy { it.id }
     }
 
+    // ─── Write (Room first, Supabase in background) ───────────────────────────
+
     suspend fun addTask(task: Task): Boolean {
-        Log.d(TAG, "Adding task: ${task.text}")
         return try {
-            db.from("tasks").insert(task)
-            Log.d(TAG, "Task added successfully: ${task.id}")
+            dao.upsert(task.toEntity())
+            bgScope.launch {
+                try { db.from("tasks").insert(task) }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for addTask: ${e.message}") }
+            }
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Error adding task '${task.text}': ${e::class.simpleName}: ${e.message}", e)
+            Log.e(TAG, "Error adding task to Room: ${e.message}", e)
             false
         }
     }
 
     suspend fun toggleTask(taskId: String, done: Boolean): Boolean {
-        Log.d(TAG, "Toggling task $taskId to done=$done")
         return try {
-            db.from("tasks")
-                .update({ set("done", done) }) { filter { eq("id", taskId) } }
-            Log.d(TAG, "Task $taskId toggled to done=$done")
+            val completedAt = if (done) LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE) else null
+            dao.setDone(taskId, done, completedAt)
+            bgScope.launch {
+                try { db.from("tasks").update({ set("done", done) }) { filter { eq("id", taskId) } } }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for toggleTask: ${e.message}") }
+            }
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Error toggling task $taskId: ${e::class.simpleName}: ${e.message}", e)
+            Log.e(TAG, "Error toggling task in Room: ${e.message}", e)
             false
         }
     }
 
     suspend fun updateTaskText(taskId: String, text: String): Boolean {
         return try {
-            db.from("tasks")
-                .update({ set("text", text) }) { filter { eq("id", taskId) } }
+            dao.updateText(taskId, text)
+            bgScope.launch {
+                try { db.from("tasks").update({ set("text", text) }) { filter { eq("id", taskId) } } }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for updateText: ${e.message}") }
+            }
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Error updating task text: ${e.message}", e)
+            Log.e(TAG, "Error updating task text in Room: ${e.message}", e)
             false
         }
     }
 
     suspend fun deleteTask(taskId: String): Boolean {
         return try {
-            db.from("tasks").delete { filter { eq("id", taskId) } }
+            dao.deleteById(taskId)
+            bgScope.launch {
+                try { db.from("tasks").delete { filter { eq("id", taskId) } } }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for deleteTask: ${e.message}") }
+            }
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Error deleting task $taskId: ${e.message}", e)
+            Log.e(TAG, "Error deleting task from Room: ${e.message}", e)
             false
         }
     }
+
+    // ─── Remote Sync ─────────────────────────────────────────────────────────
+
+    suspend fun syncFromSupabase(dateKey: String) {
+        try {
+            // Fetch today + recent tasks (last 7 days) for rollover accuracy
+            val remoteTasks = db.from("tasks")
+                .select { filter { gte("date_key", sevenDaysAgo()) } }
+                .decodeList<Task>()
+            val entities = remoteTasks.map { it.toEntity() }
+            dao.upsertAll(entities)
+            Log.d(TAG, "Synced ${entities.size} tasks from Supabase → Room")
+        } catch (e: Exception) {
+            Log.w(TAG, "Supabase pull sync failed: ${e.message}")
+        }
+    }
+
+    private fun sevenDaysAgo(): String =
+        LocalDate.now().minusDays(7).format(DateTimeFormatter.ISO_LOCAL_DATE)
 }

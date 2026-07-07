@@ -2,109 +2,149 @@ package com.sumeet.cadence.data.repository
 
 import android.util.Log
 import com.sumeet.cadence.data.SupabaseClient
-import com.sumeet.cadence.data.model.RoutineBlock
+import com.sumeet.cadence.data.local.dao.RoutineBlockDao
+import com.sumeet.cadence.data.local.entity.RoutineBlockEntity
+import com.sumeet.cadence.data.local.entity.toEntity
 import com.sumeet.cadence.data.model.ActivityLog
+import com.sumeet.cadence.data.model.RoutineBlock
 import io.github.jan.supabase.postgrest.from
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class RoutineRepository @Inject constructor() {
-
+class RoutineRepository @Inject constructor(
+    private val dao: RoutineBlockDao,
+    private val logDao: com.sumeet.cadence.data.local.dao.ActivityLogDao
+) {
     private val TAG = "RoutineRepository"
     private val db get() = SupabaseClient.client
+    private val bgScope = CoroutineScope(Dispatchers.IO)
 
+    // ─── Read (always Room — fast + offline) ─────────────────────────────────
+
+    /** Reactive Flow — UI updates automatically when Room changes */
+    fun getTodayBlocksFlow(): Flow<List<RoutineBlock>> {
+        val dayOfWeek = LocalDate.now().dayOfWeek.value % 7 // 0=Sun…6=Sat
+        return dao.getBlocksForDay(dayOfWeek).map { entities ->
+            entities.map { it.toModel() }
+        }
+    }
+
+    /** One-shot for cases that don't need reactivity */
     suspend fun getTodaysBlocks(): List<RoutineBlock> {
-        val todayDow = LocalDate.now().dayOfWeek.value % 7 // 0=Sun…6=Sat
-        Log.d(TAG, "Fetching today's blocks. Day of week (0=Sun): $todayDow")
-        return try {
-            val all = db.from("routine_blocks")
-                .select()
-                .decodeList<RoutineBlock>()
-            Log.d(TAG, "Total blocks from Supabase: ${all.size}")
-            val filtered = all.filter { block -> todayDow in block.days }
-                .sortedBy { it.sortOrder }
-            Log.d(TAG, "Blocks after day filter: ${filtered.size}")
-            filtered
-        } catch (e: Exception) {
-            Log.e(TAG, "Error fetching today's blocks: ${e::class.simpleName}: ${e.message}", e)
-            emptyList()
-        }
+        val dayOfWeek = LocalDate.now().dayOfWeek.value % 7
+        return dao.getAllBlocksOnce()
+            .filter { dayOfWeek in it.days.split(",").mapNotNull { d -> d.trim().toIntOrNull() } }
+            .map { it.toModel() }
+            .sortedBy { it.sortOrder }
     }
 
-    suspend fun getAllBlocks(): List<RoutineBlock> {
-        Log.d(TAG, "Fetching all blocks")
-        return try {
-            val result = db.from("routine_blocks")
-                .select()
-                .decodeList<RoutineBlock>()
-                .sortedBy { it.sortOrder }
-            Log.d(TAG, "Fetched ${result.size} total blocks")
-            result
-        } catch (e: Exception) {
-            Log.e(TAG, "Error fetching all blocks: ${e::class.simpleName}: ${e.message}", e)
-            emptyList()
-        }
-    }
+    fun getAllBlocksFlow(): Flow<List<RoutineBlock>> =
+        dao.getAllBlocks().map { entities -> entities.map { it.toModel() } }
+
+    // ─── Write (Room first, Supabase in background) ───────────────────────────
 
     suspend fun addBlock(block: RoutineBlock): Boolean {
-        return try { db.from("routine_blocks").insert(block); true }
-        catch (e: Exception) {
-            Log.e(TAG, "Error adding block: ${e.message}", e)
+        return try {
+            dao.upsert(block.toEntity())
+            // Background Supabase sync
+            bgScope.launch {
+                try { db.from("routine_blocks").upsert(block) }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for addBlock: ${e.message}") }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error adding block to Room: ${e.message}", e)
             false
         }
     }
 
     suspend fun updateBlock(block: RoutineBlock): Boolean {
         return try {
-            db.from("routine_blocks").update(block) { filter { eq("id", block.id) } }; true
+            dao.upsert(block.toEntity())
+            bgScope.launch {
+                try { db.from("routine_blocks").update(block) { filter { eq("id", block.id) } } }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for updateBlock: ${e.message}") }
+            }
+            true
         } catch (e: Exception) {
-            Log.e(TAG, "Error updating block: ${e.message}", e)
+            Log.e(TAG, "Error updating block in Room: ${e.message}", e)
             false
         }
     }
 
     suspend fun deleteBlock(blockId: String): Boolean {
         return try {
-            db.from("routine_blocks").delete { filter { eq("id", blockId) } }; true
+            dao.deleteById(blockId)
+            bgScope.launch {
+                try { db.from("routine_blocks").delete { filter { eq("id", blockId) } } }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for deleteBlock: ${e.message}") }
+            }
+            true
         } catch (e: Exception) {
-            Log.e(TAG, "Error deleting block: ${e.message}", e)
+            Log.e(TAG, "Error deleting block from Room: ${e.message}", e)
             false
+        }
+    }
+
+    // ─── Activity Logs ────────────────────────────────────────────────────────
+
+    suspend fun getTodayActivityLogs(dateKey: String): List<ActivityLog> {
+        return try {
+            logDao.getLogsForDateOnce(dateKey).map { it.toModel() }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error fetching activity logs from Room: ${e.message}", e)
+            emptyList()
         }
     }
 
     suspend fun logActivity(log: ActivityLog): Boolean {
         return try {
-            // Delete existing log for this block today to avoid unique constraint requirement of upsert
-            try {
-                db.from("activity_log").delete { 
-                    filter { 
-                        eq("block_id", log.blockId)
-                        eq("date_key", log.dateKey)
-                    }
-                }
-            } catch (e: Exception) {
-                // Ignore delete errors (might not exist)
-            }
+            // Room: Upsert local
+            logDao.upsert(log.toEntity())
             
-            // Insert the new log
-            db.from("activity_log").insert(log)
+            // Background Supabase sync
+            bgScope.launch {
+                try {
+                    // Delete + re-insert to avoid duplicate constraint remote side
+                    try {
+                        db.from("activity_log").delete {
+                            filter {
+                                eq("block_id", log.blockId)
+                                eq("date_key", log.dateKey)
+                            }
+                        }
+                    } catch (_: Exception) {}
+                    db.from("activity_log").insert(log)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Supabase sync failed for logActivity: ${e.message}")
+                }
+            }
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Error logging activity: ${e.message}", e)
+            Log.e(TAG, "Error logging activity to Room: ${e.message}", e)
             false
         }
     }
 
-    suspend fun getTodayActivityLogs(dateKey: String): List<ActivityLog> {
-        return try {
-            db.from("activity_log")
-                .select { filter { eq("date_key", dateKey) } }
-                .decodeList<ActivityLog>()
+    // ─── Remote Sync (pull Supabase → Room) ──────────────────────────────────
+
+    suspend fun syncFromSupabase() {
+        try {
+            val remoteBlocks = db.from("routine_blocks")
+                .select()
+                .decodeList<RoutineBlock>()
+            val entities = remoteBlocks.map { it.toEntity() }
+            dao.upsertAll(entities)
+            Log.d(TAG, "Synced ${entities.size} blocks from Supabase → Room")
         } catch (e: Exception) {
-            Log.e(TAG, "Error fetching activity logs: ${e.message}", e)
-            emptyList()
+            Log.w(TAG, "Supabase pull sync failed: ${e.message}")
         }
     }
 }

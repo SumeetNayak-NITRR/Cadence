@@ -2,6 +2,9 @@ package com.sumeet.cadence.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sumeet.cadence.data.AppPreferences
+import com.sumeet.cadence.data.FocusState
+import com.sumeet.cadence.data.model.ActivityLog
 import com.sumeet.cadence.data.model.RoutineBlock
 import com.sumeet.cadence.data.model.Task
 import com.sumeet.cadence.data.repository.RoutineRepository
@@ -10,17 +13,11 @@ import com.sumeet.cadence.util.todayDateKey
 import com.sumeet.cadence.util.toMinutes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import java.time.LocalTime
 import java.time.LocalDateTime
+import java.time.LocalTime
 import javax.inject.Inject
-import com.sumeet.cadence.data.model.ActivityLog
-import com.sumeet.cadence.data.AppPreferences
-import com.sumeet.cadence.data.FocusState
 
 data class HomeUiState(
     val isLoading: Boolean = true,
@@ -47,185 +44,160 @@ class HomeViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
-    // Pomodoro State
-    val pomoTimeLeft = FocusState.pomoTimeLeft
+    // Pomodoro state (singleton — survives nav)
+    val pomoTimeLeft  = FocusState.pomoTimeLeft
     val isPomoRunning = FocusState.isFocusing
 
-    private var allBlocks: List<RoutineBlock> = emptyList()
-    private var allTasks: MutableList<Task> = mutableListOf()
+    // In-memory completed block IDs (fetched from Supabase on init, updated locally)
     private var completedBlockIds: MutableSet<String> = mutableSetOf()
 
     init {
-        loadData()
+        // Observe Room Flow for today's blocks — reactive, no polling
+        viewModelScope.launch {
+            routineRepo.getTodayBlocksFlow().collect { blocks ->
+                _uiState.update { it.copy(allBlocks = blocks, blocksTotal = blocks.size) }
+                recalculateBlocks()
+            }
+        }
+
+        // Load tasks (Room-first with rollover)
+        loadTasks()
+
+        // Load completed block IDs from remote
+        loadCompletedBlocks()
+
+        // Clock tick every 30s to refresh time-sensitive state
         startClockTick()
-        // Initialize FocusState length if not already set
-        if (!FocusState.isFocusing.value && FocusState.pomoTimeLeft.value == 25 * 60) {
-            FocusState.setTimeLeft(prefs.pomoLength.value.toInt() * 60)
+
+        // Observe pomoLength changes
+        viewModelScope.launch {
+            prefs.pomoLength.collect { length ->
+                if (!FocusState.isFocusing.value) {
+                    FocusState.setTimeLeft(length.toInt() * 60)
+                }
+            }
         }
     }
 
-    private fun loadData() {
+    private fun loadTasks() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            // Fetch blocks and tasks concurrently or sequentially
-            allBlocks = routineRepo.getTodaysBlocks()
-            allTasks = taskRepo.getTasksForDate(todayDateKey()).toMutableList()
-            
-            // Fetch today's activity logs to know what's already done/skipped
+            val tasks = taskRepo.getTasksForDate(todayDateKey())
+            _uiState.update {
+                it.copy(
+                    tasks      = tasks,
+                    tasksDone  = tasks.count { t -> t.done },
+                    tasksTotal = tasks.size,
+                )
+            }
+            // After first load, observe the Flow for live updates
+            taskRepo.getTasksFlow(todayDateKey()).collect { todayTasks ->
+                _uiState.update { state ->
+                    state.copy(
+                        tasks      = todayTasks,
+                        tasksDone  = todayTasks.count { t -> t.done },
+                        tasksTotal = todayTasks.size,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadCompletedBlocks() {
+        viewModelScope.launch {
             val logs = routineRepo.getTodayActivityLogs(todayDateKey())
             completedBlockIds = logs.map { it.blockId }.toMutableSet()
-            
-            refresh()
+            _uiState.update { it.copy(completedBlockIds = completedBlockIds.toSet()) }
+            recalculateBlocks()
         }
     }
 
     private fun startClockTick() {
         viewModelScope.launch {
             while (true) {
-                if (!uiState.value.isLoading) {
-                    refresh()
-                }
                 delay(30_000)
+                recalculateBlocks()
             }
         }
     }
 
-    fun startPomodoro() {
-        FocusState.setFocusing(true)
-    }
-
-    fun pausePomodoro() {
-        FocusState.setFocusing(false)
-    }
-
-    fun resetPomodoro() {
-        FocusState.setFocusing(false)
-        FocusState.setTimeLeft(prefs.pomoLength.value.toInt() * 60)
-    }
-
-    private fun refresh() {
+    private fun recalculateBlocks() {
         val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
-        
-        // Exclude blocks that are already completed/skipped
-        val pendingBlocks = allBlocks.filter { it.id !in completedBlockIds }
-        
-        val current = pendingBlocks.firstOrNull { toMinutes(it.startTime) <= nowMin && nowMin < toMinutes(it.endTime) }
-        val upcoming = pendingBlocks.filter { toMinutes(it.startTime) > nowMin }.take(3)
-        
-        // Reset pomo if block changed
+        val blocks = _uiState.value.allBlocks
+        val pending = blocks.filter { it.id !in completedBlockIds }
+        val current  = pending.firstOrNull { toMinutes(it.startTime) <= nowMin && nowMin < toMinutes(it.endTime) }
+        val upcoming = pending.filter { toMinutes(it.startTime) > nowMin }.take(3)
+
         if (_uiState.value.currentBlock?.id != current?.id) {
-            resetPomodoro()
+            if (!FocusState.isFocusing.value) {
+                FocusState.setTimeLeft(prefs.pomoLength.value.toInt() * 60)
+            }
         }
-        
-        _uiState.update {
+        _uiState.update { 
             it.copy(
                 isLoading = false,
-                currentBlock = current,
+                currentBlock = current, 
                 upcomingBlocks = upcoming,
-                allBlocks = allBlocks.toList(),
                 completedBlockIds = completedBlockIds.toSet(),
-                tasks = allTasks.toList(),
-                tasksDone = allTasks.count { t -> t.done },
-                tasksTotal = allTasks.size,
-                blocksDone = completedBlockIds.size,
-                blocksTotal = allBlocks.size,
-                streak = calculateStreak()
-            )
+                blocksDone = completedBlockIds.size
+            ) 
         }
+    }
+
+    // ─── Task Actions ─────────────────────────────────────────────────────────
+
+    fun addTask(text: String) {
+        val task = Task(
+            text    = text,
+            dateKey = todayDateKey(),
+            done    = false
+        )
+        _uiState.update { it.copy(tasks = it.tasks + task) }
+        viewModelScope.launch { taskRepo.addTask(task) }
     }
 
     fun toggleTask(taskId: String) {
-        val idx = allTasks.indexOfFirst { it.id == taskId }
-        if (idx != -1) {
-            val task = allTasks[idx]
-            val newDone = !task.done
-            // Optimistic update locally
-            allTasks[idx] = task.copy(done = newDone)
-            refresh()
-            // Sync to Supabase
-            viewModelScope.launch {
-                taskRepo.toggleTask(taskId, newDone)
-            }
-        }
-    }
-
-    fun addTask(text: String) {
-        val newTask = Task(text = text, dateKey = todayDateKey(), done = false)
-        // Optimistic update locally
-        allTasks.add(newTask)
-        refresh()
-        // Sync to Supabase
-        viewModelScope.launch {
-            taskRepo.addTask(newTask)
-        }
+        val tasks   = _uiState.value.tasks.toMutableList()
+        val idx     = tasks.indexOfFirst { it.id == taskId }
+        if (idx == -1) return
+        val updated = tasks[idx].copy(done = !tasks[idx].done)
+        tasks[idx]  = updated
+        _uiState.update { it.copy(tasks = tasks, tasksDone = tasks.count { t -> t.done }) }
+        viewModelScope.launch { taskRepo.toggleTask(taskId, updated.done) }
     }
 
     fun updateTask(taskId: String, newText: String) {
-        val idx = allTasks.indexOfFirst { it.id == taskId }
-        if (idx != -1) {
-            allTasks[idx] = allTasks[idx].copy(text = newText)
-            refresh()
-            viewModelScope.launch {
-                taskRepo.updateTaskText(taskId, newText)
-            }
-        }
+        val tasks = _uiState.value.tasks.map { if (it.id == taskId) it.copy(text = newText) else it }
+        _uiState.update { it.copy(tasks = tasks) }
+        viewModelScope.launch { taskRepo.updateTaskText(taskId, newText) }
     }
 
     fun deleteTask(taskId: String) {
-        val idx = allTasks.indexOfFirst { it.id == taskId }
-        if (idx != -1) {
-            allTasks.removeAt(idx)
-            refresh()
-            viewModelScope.launch {
-                taskRepo.deleteTask(taskId)
-            }
-        }
+        val tasks = _uiState.value.tasks.filter { it.id != taskId }
+        _uiState.update { it.copy(tasks = tasks, tasksTotal = tasks.size, tasksDone = tasks.count { t -> t.done }) }
+        viewModelScope.launch { taskRepo.deleteTask(taskId) }
     }
 
-    fun updateBlock(block: RoutineBlock) {
-        val idx = allBlocks.indexOfFirst { it.id == block.id }
-        if (idx != -1) {
-            val updatedList = allBlocks.toMutableList()
-            updatedList[idx] = block
-            allBlocks = updatedList.toList()
-            refresh()
-            viewModelScope.launch {
-                routineRepo.updateBlock(block)
-            }
-        }
-    }
+    // ─── Block Actions ────────────────────────────────────────────────────────
 
-    fun deleteBlock(blockId: String) {
-        val idx = allBlocks.indexOfFirst { it.id == blockId }
-        if (idx != -1) {
-            val updatedList = allBlocks.toMutableList()
-            updatedList.removeAt(idx)
-            allBlocks = updatedList.toList()
-            refresh()
-            viewModelScope.launch {
-                routineRepo.deleteBlock(blockId)
-            }
-        }
-    }
-
-    fun markBlockDone(block: RoutineBlock) {
-        logActivity(block, "done")
-    }
-
-    fun markBlockSkipped(block: RoutineBlock) {
-        logActivity(block, "skipped")
-    }
+    fun markBlockDone(block: RoutineBlock)    = logActivity(block, "done")
+    fun markBlockSkipped(block: RoutineBlock) = logActivity(block, "skipped")
 
     private fun logActivity(block: RoutineBlock, status: String) {
         completedBlockIds.add(block.id)
-        refresh()
         
+        recalculateBlocks()
+        
+        if (!FocusState.isFocusing.value) {
+            FocusState.setFocusing(false)
+            FocusState.setTimeLeft(prefs.pomoLength.value.toInt() * 60)
+        }
+
         viewModelScope.launch {
             val log = ActivityLog(
-                blockId = block.id,
-                dateKey = todayDateKey(),
-                status = status,
-                category = block.category,
+                blockId     = block.id,
+                dateKey     = todayDateKey(),
+                status      = status,
+                category    = block.category,
                 durationMin = toMinutes(block.endTime) - toMinutes(block.startTime),
                 completedAt = LocalDateTime.now().toString()
             )
@@ -233,30 +205,42 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun calculateStreak(): Int {
-        // Simple streak: count consecutive days with at least one 'done' entry in activity_log.
-        // We'll compute this from the in-memory snapshot each refresh cycle.
-        // For now, return 0 and let a separate load populate it.
-        return _uiState.value.streak
+    fun addBlock(block: RoutineBlock) {
+        viewModelScope.launch { routineRepo.addBlock(block) }
     }
+
+    fun updateBlock(block: RoutineBlock) {
+        viewModelScope.launch { routineRepo.updateBlock(block) }
+    }
+
+    fun deleteBlock(blockId: String) {
+        viewModelScope.launch { routineRepo.deleteBlock(blockId) }
+    }
+
+    fun startPomodoro()  { FocusState.setFocusing(true) }
+    fun pausePomodoro()  { FocusState.setFocusing(false) }
+    fun resetPomodoro()  {
+        FocusState.setFocusing(false)
+        FocusState.setTimeLeft(prefs.pomoLength.value.toInt() * 60)
+    }
+
+    // ─── Streak ───────────────────────────────────────────────────────────────
 
     fun loadStreak() {
         viewModelScope.launch {
             try {
-                var streak = 0
+                var streak    = 0
                 var checkDate = java.time.LocalDate.now()
-                repeat(60) { // check up to 60 past days
-                    val key = checkDate.toString()
+                repeat(60) {
+                    val key  = checkDate.toString()
                     val logs = routineRepo.getTodayActivityLogs(key)
                     if (logs.any { it.status == "done" }) {
                         streak++
                         checkDate = checkDate.minusDays(1)
-                    } else {
-                        return@repeat
-                    }
+                    } else return@repeat
                 }
                 _uiState.update { it.copy(streak = streak) }
-            } catch (e: Exception) { /* ignore */ }
+            } catch (_: Exception) {}
         }
     }
 }

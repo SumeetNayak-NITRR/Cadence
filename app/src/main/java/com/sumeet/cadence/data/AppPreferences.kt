@@ -25,6 +25,35 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) {
     private val _pomoLength = MutableStateFlow(prefs.getFloat("pomo_length", 25f))
     val pomoLength: StateFlow<Float> = _pomoLength.asStateFlow()
 
+    private val defaultWhitelist = setOf(
+        "com.sumeet.cadence",
+        "com.android.systemui",
+        "com.android.server.telecom",
+        "com.google.android.dialer",
+        "com.android.settings"
+    )
+
+    private val _whitelistedApps = MutableStateFlow(prefs.getStringSet("whitelisted_apps", defaultWhitelist) ?: defaultWhitelist)
+    val whitelistedApps: StateFlow<Set<String>> = _whitelistedApps.asStateFlow()
+
+    // Distraction apps — these are the ones that trigger the awareness overlay during focus
+    private val defaultBlockedApps = setOf(
+        "com.instagram.android",
+        "com.google.android.youtube",
+        "com.zhiliaoapp.musically",       // TikTok
+        "com.twitter.android",
+        "com.X.android",                  // X (Twitter)
+        "com.snapchat.android",
+        "com.reddit.frontpage",
+        "com.facebook.katana",
+        "com.facebook.lite",
+        "com.whatsapp",                   // Can be a distraction too
+        "com.discord"
+    )
+
+    private val _blockedApps = MutableStateFlow(prefs.getStringSet("blocked_apps", defaultBlockedApps) ?: defaultBlockedApps)
+    val blockedApps: StateFlow<Set<String>> = _blockedApps.asStateFlow()
+
     fun setNotificationsEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("notifications", enabled).apply()
         _notificationsEnabled.value = enabled
@@ -44,4 +73,16 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) {
         prefs.edit().putFloat("pomo_length", length).apply()
         _pomoLength.value = length
     }
+
+    fun setWhitelistedApps(apps: Set<String>) {
+        prefs.edit().putStringSet("whitelisted_apps", apps).apply()
+        _whitelistedApps.value = apps
+    }
+
+    fun setBlockedApps(apps: Set<String>) {
+        prefs.edit().putStringSet("blocked_apps", apps).apply()
+        _blockedApps.value = apps
+    }
 }
+
+

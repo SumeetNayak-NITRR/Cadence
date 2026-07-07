@@ -1,0 +1,319 @@
+package com.sumeet.cadence.service
+
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
+import android.util.Log
+import com.sumeet.cadence.data.AppPreferences
+import com.sumeet.cadence.data.FocusState
+import com.sumeet.cadence.data.model.DistractionEvent
+import com.sumeet.cadence.data.repository.DistractionRepository
+import com.sumeet.cadence.data.repository.RoutineRepository
+import com.sumeet.cadence.util.todayDateKey
+import kotlinx.coroutines.*
+import java.time.LocalDateTime
+
+/**
+ * DistractionMonitor polls UsageStatsManager every 2 seconds to detect if
+ * the user is using a distraction app during an active routine block or Pomodoro session.
+ *
+ * When detected, it shows a floating awareness overlay (SYSTEM_ALERT_WINDOW) — it does NOT
+ * block the user. They can dismiss the overlay and keep using the app. This creates
+ * friction and awareness without hard blocking.
+ */
+class DistractionMonitor(
+    private val context: Context,
+    private val appPreferences: AppPreferences,
+    private val routineRepository: RoutineRepository,
+    private val distractionRepository: DistractionRepository,
+    private val overlayManager: DistractionOverlayManager,
+    private val timerManager: FloatingTimerManager,
+    private val scope: CoroutineScope
+) {
+    private val TAG = "DistractionMonitor"
+
+    // UsageStatsManager for foreground app detection
+    private val usageStatsManager =
+        context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+
+    // Tracks which packages are currently snoozed (temporarily allowed)
+    // Key: packageName, Value: snooze end timestamp in millis
+    private val snoozedPackages = mutableMapOf<String, Long>()
+
+    // Tracks the currently-shown overlay package to avoid re-triggering
+    private var currentlyBlockedPackage: String? = null
+
+    // Tracks the active distraction event ID for end-logging
+    private var activeEventId: String? = null
+    private var eventStartedAt: LocalDateTime? = null
+
+    // Tracks packages that have exhausted their snooze timer for the current block
+    private val exhaustedPackages = mutableSetOf<String>()
+
+    // Track active context to reset snoozes/exhaustions when block changes
+    private var lastActiveBlockId: String? = null
+    private var lastPomodoroState: Boolean = false
+
+    // State flow for the floating timer
+    private val activeSnoozeEndFlow = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
+
+    private var monitorJob: Job? = null
+
+    fun start() {
+        monitorJob?.cancel()
+        monitorJob = scope.launch {
+            Log.d(TAG, "DistractionMonitor started")
+            while (isActive) {
+                try {
+                    checkForegroundApp()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error checking foreground app", e)
+                }
+                delay(2000L) // Poll every 2 seconds
+            }
+        }
+    }
+
+    fun stop() {
+        monitorJob?.cancel()
+        monitorJob = null
+        withMain { 
+            overlayManager.hideOverlay() 
+            timerManager.hideTimer()
+        }
+        Log.d(TAG, "DistractionMonitor stopped")
+    }
+
+    private suspend fun checkForegroundApp() {
+        // Monitor when: Pomodoro is running OR any routine block is active
+        val isPomodoro = FocusState.isFocusing.value
+        val activeBlock = getActiveBlock()
+        val hasActiveBlock = activeBlock != null
+
+        // Check for block changes to reset state
+        val blockId = activeBlock?.id
+        if (blockId != lastActiveBlockId || isPomodoro != lastPomodoroState) {
+            snoozedPackages.clear()
+            exhaustedPackages.clear()
+            lastActiveBlockId = blockId
+            lastPomodoroState = isPomodoro
+        }
+
+        if (!isPomodoro && !hasActiveBlock) {
+            // Not in any focus context — hide overlay if showing
+            if (currentlyBlockedPackage != null) {
+                withMain { 
+                    overlayManager.hideOverlay() 
+                    timerManager.hideTimer()
+                }
+                currentlyBlockedPackage = null
+            }
+            return
+        }
+
+        val foregroundPackage = getForegroundApp() ?: return
+        val blockLabel = when {
+            activeBlock != null -> activeBlock.label
+            isPomodoro -> "Pomodoro Focus"
+            else -> "Focus"
+        }
+
+        // Check if this package is whitelisted (allowed)
+        val whitelist = appPreferences.whitelistedApps.value
+        if (whitelist.contains(foregroundPackage)) {
+            if (currentlyBlockedPackage != null) {
+                withMain { overlayManager.hideOverlay() }
+                currentlyBlockedPackage = null
+            }
+            return
+        }
+
+        // Check if the package is in the user's blocked apps list
+        val blockedApps = appPreferences.blockedApps.value
+        if (!blockedApps.contains(foregroundPackage)) {
+            // Not in blocked list — not a distraction we care about
+            if (currentlyBlockedPackage != null) {
+                withMain { 
+                    overlayManager.hideOverlay() 
+                    timerManager.hideTimer()
+                }
+                currentlyBlockedPackage = null
+            }
+            return
+        }
+
+        // Hard Block check: Has this app already exhausted its timer?
+        if (exhaustedPackages.contains(foregroundPackage)) {
+            // If already showing overlay, skip
+            if (currentlyBlockedPackage == foregroundPackage) return
+
+            currentlyBlockedPackage = foregroundPackage
+            val (appLabel, appIcon) = resolveAppInfo(foregroundPackage)
+            
+            withMain {
+                timerManager.hideTimer()
+                overlayManager.showHardBlockOverlay(
+                    appName = appLabel,
+                    appIcon = appIcon,
+                    onCloseApp = {
+                        overlayManager.hideOverlay()
+                        currentlyBlockedPackage = null
+                        goToHomeScreen()
+                    }
+                )
+            }
+            return
+        }
+
+        // Check if this package is currently snoozed
+        val snoozeEnd = snoozedPackages[foregroundPackage]
+        if (snoozeEnd != null && System.currentTimeMillis() < snoozeEnd) {
+            // User is within their intentional snooze window — hide overlay, let them use it
+            if (currentlyBlockedPackage != null) {
+                withMain { overlayManager.hideOverlay() }
+                currentlyBlockedPackage = null
+            }
+            // Show the floating timer pill
+            activeSnoozeEndFlow.value = snoozeEnd
+            withMain { timerManager.showTimer(activeSnoozeEndFlow) }
+            return
+        } else if (snoozeEnd != null) {
+            // Snooze expired — kick user out of the app and HARD BLOCK
+            snoozedPackages.remove(foregroundPackage)
+            exhaustedPackages.add(foregroundPackage)
+            activeSnoozeEndFlow.value = null
+            
+            if (currentlyBlockedPackage != null) {
+                withMain { overlayManager.hideOverlay() }
+                currentlyBlockedPackage = null
+            }
+            withMain { timerManager.hideTimer() }
+            goToHomeScreen()
+            return
+        } else {
+            // No snooze active for this app, hide timer if showing
+            withMain { timerManager.hideTimer() }
+        }
+
+        // If we already show the overlay for this exact package, do nothing
+        if (currentlyBlockedPackage == foregroundPackage) return
+
+        // New distraction detected — show the overlay
+        Log.d(TAG, "Distraction detected: $foregroundPackage during '$blockLabel'")
+        currentlyBlockedPackage = foregroundPackage
+
+        val (appLabel, appIcon) = resolveAppInfo(foregroundPackage)
+
+        // Log distraction event start
+        val now = LocalDateTime.now()
+        eventStartedAt = now
+        val event = DistractionEvent(
+            dateKey = todayDateKey(),
+            packageName = foregroundPackage,
+            appName = appLabel,
+            blockLabel = blockLabel,
+            startedAt = now.toString(),
+            overlayShown = true
+        )
+        scope.launch(Dispatchers.IO) {
+            activeEventId = distractionRepository.recordDistractionStart(event)
+        }
+
+        withMain {
+            timerManager.hideTimer()
+            overlayManager.showOverlay(
+                activeBlockLabel = blockLabel,
+                appName = appLabel,
+                appIcon = appIcon,
+                onDismiss = {
+                    // User chose to close the app
+                    overlayManager.hideOverlay()
+                    currentlyBlockedPackage = null
+                    goToHomeScreen()
+                    // Log dismissal
+                    logEventEnd(dismissed = true)
+                },
+                onSnooze = { durationMinutes ->
+                    overlayManager.hideOverlay()
+                    currentlyBlockedPackage = null
+                    val durationMillis = durationMinutes * 60 * 1000L
+                    snoozedPackages[foregroundPackage] = System.currentTimeMillis() + durationMillis
+                    // Log intentional snooze
+                    logEventEnd(snoozed = true, durationMin = durationMinutes.toDouble())
+                }
+            )
+        }
+    }
+
+    private fun logEventEnd(
+        dismissed: Boolean = false,
+        snoozed: Boolean = false,
+        durationMin: Double? = null
+    ) {
+        val id = activeEventId ?: return
+        val startedAt = eventStartedAt ?: return
+        val endedAt = LocalDateTime.now()
+        val actualDuration = durationMin
+            ?: (java.time.Duration.between(startedAt, endedAt).toMinutes().toDouble())
+
+        scope.launch(Dispatchers.IO) {
+            distractionRepository.recordDistractionEnd(
+                eventId = id,
+                endedAt = endedAt.toString(),
+                durationMin = actualDuration,
+                dismissed = dismissed,
+                snoozed = snoozed
+            )
+            activeEventId = null
+            eventStartedAt = null
+        }
+    }
+
+    private fun getForegroundApp(): String? {
+        val end = System.currentTimeMillis()
+        val begin = end - 5000L // Last 5 seconds
+        val stats = usageStatsManager.queryUsageStats(
+            UsageStatsManager.INTERVAL_DAILY, begin, end
+        )
+        if (stats.isNullOrEmpty()) return null
+        return stats.maxByOrNull { it.lastTimeUsed }?.packageName
+    }
+
+    private suspend fun getActiveBlock() = withContext(Dispatchers.IO) {
+        try {
+            val blocks = routineRepository.getTodaysBlocks()
+            val now = java.time.LocalTime.now()
+            val nowStr = String.format("%02d:%02d", now.hour, now.minute)
+            blocks.find { block ->
+                val startTime = block.startTime.substring(0, 5)
+                val endTime = block.endTime.substring(0, 5)
+                nowStr >= startTime && nowStr < endTime
+            }
+        } catch (e: Exception) { null }
+    }
+
+    private fun resolveAppInfo(packageName: String): Pair<String, Drawable?> {
+        return try {
+            val pm = context.packageManager
+            val appInfo = pm.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
+            val label = pm.getApplicationLabel(appInfo).toString()
+            val icon = pm.getApplicationIcon(appInfo)
+            label to icon
+        } catch (e: Exception) {
+            packageName to null
+        }
+    }
+
+    private fun withMain(block: () -> Unit) {
+        scope.launch(Dispatchers.Main) { block() }
+    }
+
+    private fun goToHomeScreen() {
+        val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
+            addCategory(android.content.Intent.CATEGORY_HOME)
+            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(intent)
+    }
+}

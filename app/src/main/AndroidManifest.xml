@@ -13,7 +13,11 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions"/>
 
-    <!-- FLOATING OVERLAY (intervention alert over other apps) -->
+    <!-- Required to resolve Application Names and Icons on Android 11+ -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission"/>
+
+    <!-- FLOATING OVERLAY (awareness alert over other apps via SYSTEM_ALERT_WINDOW) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
 
     <!-- BACKGROUND MONITORING SERVICE -->
@@ -34,6 +38,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:hardwareAccelerated="true"
         android:theme="@style/Theme.Tracker">
 
         <activity
@@ -48,7 +53,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Background monitoring service -->
+        <!-- Background monitoring + distraction awareness service -->
         <service
             android:name=".service.RoutineMonitorService"
             android:foregroundServiceType="dataSync"
@@ -63,26 +68,5 @@
             </intent-filter>
         </receiver>
 
-        <!-- Focus Blocker Accessibility Service -->
-        <service
-            android:name=".service.FocusBlockerService"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
-
-        <!-- Blocking Overlay Activity -->
-        <activity
-            android:name=".ui.BlockOverlayActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Tracker"
-            android:launchMode="singleTop"
-            android:excludeFromRecents="true" />
-            
     </application>
 </manifest>

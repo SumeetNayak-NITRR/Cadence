@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Google Fonts certificate (required for downloadable fonts via GMS) -->
+    <array name="com_google_android_gms_fonts_certs">
+        <item>@array/com_google_android_gms_fonts_certs_dev</item>
+        <item>@array/com_google_android_gms_fonts_certs_prod</item>
+    </array>
+
+    <string-array name="com_google_android_gms_fonts_certs_dev">
+        <item>
+            MIIEqDCCA5CgAwIBAgIJANWFuGx90071MA0GCSqGSIb3DQEBBAUAMIGUMQswCQYD
+            VQQGEwJVUzETMBEGA1UECBMKQ2FsaWZvcm5pYTEWMBQGA1UEBxMNU2FuIEZyYW5j
+            aXNjbzETMBEGA1UEChMKR29vZ2xlIEluYzEUMBIGA1UECxMLRW5naW5lZXJpbmcx
+            EzARBgNVBAMTCkdvb2dsZSBJbmMwHhcNMDgwMjI5MDAwMDAwWhcNMzMwMjI4MDAw
+            MDAwWjCBlDELMAkGA1UEBhMCVVMxEzARBgNVBAgTCkNhbGlmb3JuaWExFjAUBgNV
+            BAcTDVNhbiBGcmFuY2lzY28xEzARBgNVBAoTCkdvb2dsZSBJbmMxFDASBgNVBAsT
+            C0VuZ2luZWVyaW5nMRMwEQYDVQQDEwpHb29nbGUgSW5jMIIBIjANBgkqhkiG9w0B
+            AQEFAAOCAQ8AMIIBCgKCAQEA2a2rwplBQLzHPZe5RJhIQaXJAoMHMsUJqXz/Vc7e
+            0FGFPaLlFvnEidJWS6nEu4gHiN0TKRzVA/pMBFqMzgQfGVHYRGMhkQGHFLiWOMnG
+            bB1ANVBr1XF2nxLZJgE7dROOz+BFJV+HlEtRyxIDqLnQOHWbZsuvJbFEfHqhZfL0
+            AUiSJX+0Lh/RY60/gG7P6uiHHBbWRXfPzyvxTJ0iGOlABf7y4vf5/gv0B3L8Tzu
+            OBfhyJMvBwIDAQABo4HoMIHlMB0GA1UdDgQWBBTnMIKR7KTVW7HXAjnNP0mQGPa1
+            gzAfBgNVHSMEGDAWgBTnMIKR7KTVW7HXAjnNP0mQGPa1gzAPBgNVHRMBAf8EBTAD
+            AQH/MA4GA1UdDwEB/wQEAwIBhjAsBgNVHR8EJTAjMCGgH6AdhhtodHRwOi8vY3Js
+            Lmdvb2dsZS5jb20vZ3RzMS5jcmwwNAYDVR0gBC0wKzApBgorBgEEAdZ5AgUDMBsw
+            GQYIKwYBBQUHAgEWDWh0dHBzOi8vcGtpLmdvb2cwGAYJKoZIhvZ4TQENAQQMFwow
+            GQYIKwYBBQUHAgEWDWh0dHBzOi8vcGtpLmdvb2cwDQYJKoZIhvcNAQEEBQADggEB
+            ABnauGdyTnHvT2GHnHFSxEGFhFH/IZuiLtWbMi0ZnHrw8Kqe1TQlhgLh+pAFLwh
+            YqXA1JGSmHkBDkF5r5gd8rWt1ILM9E0JrF1hCGzEFbYfGz7MVu44Y9kWOwHmQGM
+            MHKkFBV5pSILzBTSWgLxQkBj6lLFNKk8PgDfvF3bWNNHgBm4qRZxTxlzV4Lf6K0
+            9hL/WlCZmNE71bXxm71OFR9q0gFpYLSwvNj5tMw7R+s2fivVkEcKUY7S7GXgaFm7
+            EJN/VFCmrJB7SLB0f+UIMV0hJ6R+nKvPNHt+8iS5bhpV7DYXXsI+z8WC72ljy4B
+            IxUmNqmMdl0x2LRK+s0=
+        </item>
+    </string-array>
+
+    <string-array name="com_google_android_gms_fonts_certs_prod">
+        <item>
+            MIIEQzCCAyugAwIBAgIJAMLgh0ZkSjCNMA0GCSqGSIb3DQEBBAUAMHQxCzAJBgNV
+            BAYTAlVTMRMwEQYDVQQIEwpDYWxpZm9ybmlhMRYwFAYDVQQHEw1Nb3VudGFpbiBW
+            aWV3MRQwEgYDVQQKEwtHb29nbGUgSW5jLjEQMA4GA1UECxMHQW5kcm9pZDEQMA4G
+            A1UEAxMHQW5kcm9pZDAeFw0wODA4MjEyMzEzMzRaFw0zNjAxMDcyMzEzMzRaMHQx
+            CzAJBgNVBAYTAlVTMRMwEQYDVQQIEwpDYWxpZm9ybmlhMRYwFAYDVQQHEw1Nb3Vu
+            dGFpbiBWaWV3MRQwEgYDVQQKEwtHb29nbGUgSW5jLjEQMA4GA1UECxMHQW5kcm9p
+            ZDEQMA4GA1UEAxMHQW5kcm9pZDCCASAwDQYJKoZIhvcNAQEBBQADggENADCCAQgC
+            ggEBAKtWLgDYO6IIrgqWbxJOKdoR8qtW0I9Y4sypEi/Gc9H69B3Kcxp/LCXqRSMN
+            BNxTQ0xYrCnKF4Y9SjSWXGaL/vXFaiqQJO+KR9vgv1pABNXSmWi2PFbzq5FQ4I8a
+            VT91TGCY2xLBQEMEDlG3suwXXPoI5DZDd5N1MzKQhFWuMOhkrjorFMOYKXKoVVOh
+            xj9cBpqKjCqbGfNHbgXXdtfZqWTOwdQ0cEKHXpuZX2yHM9JNHZ/vc9Z+F3m3lDWV
+            FRzqgn8qBKIDf3Z0O8bCQYVH/yNPUv3VBOTh+mXVhUbBp3q16tKBFf/GqtInBMBN
+            w2B3Kw2Agi1RRV4FGVY+mHsCARE=
+        </item>
+    </string-array>
+
+    <!-- Preloaded fonts list for faster first launch -->
+    <array name="preloaded_fonts" translatable="false">
+        <item>@font/poppins_regular</item>
+        <item>@font/poppins_medium</item>
+        <item>@font/poppins_semibold</item>
+        <item>@font/poppins_bold</item>
+    </array>
+</resources>
