@@ -37,9 +37,15 @@ class DistractionMonitor(
     private val usageStatsManager =
         context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
 
+    // Data class to track the time bank for a snoozed app
+    data class SnoozeState(
+        var remainingMillis: Long,
+        var lastResumedAt: Long?
+    )
+
     // Tracks which packages are currently snoozed (temporarily allowed)
-    // Key: packageName, Value: snooze end timestamp in millis
-    private val snoozedPackages = mutableMapOf<String, Long>()
+    // Key: packageName, Value: current SnoozeState
+    private val snoozedPackages = mutableMapOf<String, SnoozeState>()
 
     // Tracks the currently-shown overlay package to avoid re-triggering
     private var currentlyBlockedPackage: String? = null
@@ -112,7 +118,25 @@ class DistractionMonitor(
             return
         }
 
-        val foregroundPackage = getForegroundApp() ?: return
+        val foregroundPackage = getForegroundApp()
+        
+        // Pause logic: For any active snooze that is NOT the current foreground app, pause it.
+        snoozedPackages.forEach { (pkg, state) ->
+            if (pkg != foregroundPackage && state.lastResumedAt != null) {
+                val spent = System.currentTimeMillis() - state.lastResumedAt!!
+                state.remainingMillis -= spent
+                state.lastResumedAt = null // Paused
+            }
+        }
+
+        if (foregroundPackage == null) {
+            withMain { timerManager.hideTimer() }
+            if (currentlyBlockedPackage != null) {
+                withMain { overlayManager.hideOverlay() }
+                currentlyBlockedPackage = null
+            }
+            return
+        }
         val blockLabel = when {
             activeBlock != null -> activeBlock.label
             isPomodoro -> "Pomodoro Focus"
@@ -122,6 +146,7 @@ class DistractionMonitor(
         // Check if this package is whitelisted (allowed)
         val whitelist = appPreferences.whitelistedApps.value
         if (whitelist.contains(foregroundPackage)) {
+            withMain { timerManager.hideTimer() }
             if (currentlyBlockedPackage != null) {
                 withMain { overlayManager.hideOverlay() }
                 currentlyBlockedPackage = null
@@ -132,11 +157,13 @@ class DistractionMonitor(
         // Check if the package is in the user's blocked apps list
         val blockedApps = appPreferences.blockedApps.value
         if (!blockedApps.contains(foregroundPackage)) {
-            // Not in blocked list — not a distraction we care about
+            // Not in blocked list — hide timer and overlay if showing
+            withMain { 
+                timerManager.hideTimer()
+            }
             if (currentlyBlockedPackage != null) {
                 withMain { 
                     overlayManager.hideOverlay() 
-                    timerManager.hideTimer()
                 }
                 currentlyBlockedPackage = null
             }
@@ -167,30 +194,40 @@ class DistractionMonitor(
         }
 
         // Check if this package is currently snoozed
-        val snoozeEnd = snoozedPackages[foregroundPackage]
-        if (snoozeEnd != null && System.currentTimeMillis() < snoozeEnd) {
-            // User is within their intentional snooze window — hide overlay, let them use it
-            if (currentlyBlockedPackage != null) {
-                withMain { overlayManager.hideOverlay() }
-                currentlyBlockedPackage = null
+        val state = snoozedPackages[foregroundPackage]
+        if (state != null) {
+            if (state.lastResumedAt == null) {
+                // Resume the timer
+                state.lastResumedAt = System.currentTimeMillis()
             }
-            // Show the floating timer pill
-            activeSnoozeEndFlow.value = snoozeEnd
-            withMain { timerManager.showTimer(activeSnoozeEndFlow) }
-            return
-        } else if (snoozeEnd != null) {
-            // Snooze expired — kick user out of the app and HARD BLOCK
-            snoozedPackages.remove(foregroundPackage)
-            exhaustedPackages.add(foregroundPackage)
-            activeSnoozeEndFlow.value = null
-            
-            if (currentlyBlockedPackage != null) {
-                withMain { overlayManager.hideOverlay() }
-                currentlyBlockedPackage = null
+
+            val elapsed = System.currentTimeMillis() - state.lastResumedAt!!
+            val currentRemaining = state.remainingMillis - elapsed
+
+            if (currentRemaining > 0) {
+                // User is within their intentional snooze window — hide overlay, let them use it
+                if (currentlyBlockedPackage != null) {
+                    withMain { overlayManager.hideOverlay() }
+                    currentlyBlockedPackage = null
+                }
+                // Show the floating timer pill with the new absolute end time
+                activeSnoozeEndFlow.value = System.currentTimeMillis() + currentRemaining
+                withMain { timerManager.showTimer(activeSnoozeEndFlow) }
+                return
+            } else {
+                // Snooze expired — kick user out of the app and HARD BLOCK
+                snoozedPackages.remove(foregroundPackage)
+                exhaustedPackages.add(foregroundPackage)
+                activeSnoozeEndFlow.value = null
+                
+                if (currentlyBlockedPackage != null) {
+                    withMain { overlayManager.hideOverlay() }
+                    currentlyBlockedPackage = null
+                }
+                withMain { timerManager.hideTimer() }
+                goToHomeScreen()
+                return
             }
-            withMain { timerManager.hideTimer() }
-            goToHomeScreen()
-            return
         } else {
             // No snooze active for this app, hide timer if showing
             withMain { timerManager.hideTimer() }
@@ -238,7 +275,10 @@ class DistractionMonitor(
                     overlayManager.hideOverlay()
                     currentlyBlockedPackage = null
                     val durationMillis = durationMinutes * 60 * 1000L
-                    snoozedPackages[foregroundPackage] = System.currentTimeMillis() + durationMillis
+                    snoozedPackages[foregroundPackage] = SnoozeState(
+                        remainingMillis = durationMillis,
+                        lastResumedAt = System.currentTimeMillis() // start immediately
+                    )
                     // Log intentional snooze
                     logEventEnd(snoozed = true, durationMin = durationMinutes.toDouble())
                 }
@@ -270,14 +310,41 @@ class DistractionMonitor(
         }
     }
 
+    private var lastEventTime: Long = 0L
+    private var currentForegroundPackage: String? = null
+
     private fun getForegroundApp(): String? {
         val end = System.currentTimeMillis()
-        val begin = end - 5000L // Last 5 seconds
-        val stats = usageStatsManager.queryUsageStats(
-            UsageStatsManager.INTERVAL_DAILY, begin, end
-        )
-        if (stats.isNullOrEmpty()) return null
-        return stats.maxByOrNull { it.lastTimeUsed }?.packageName
+
+        // First run initialization
+        if (lastEventTime == 0L) {
+            val begin = end - 1000 * 60 // last 1 minute
+            val stats = usageStatsManager.queryUsageStats(
+                UsageStatsManager.INTERVAL_DAILY, begin, end
+            )
+            currentForegroundPackage = stats?.maxByOrNull { it.lastTimeUsed }?.packageName
+            lastEventTime = end
+            return currentForegroundPackage
+        }
+
+        // Real-time tracking using exact UsageEvents
+        val events = usageStatsManager.queryEvents(lastEventTime, end)
+        val event = android.app.usage.UsageEvents.Event()
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            if (event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED) {
+                currentForegroundPackage = event.packageName
+            } else if (event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED ||
+                       event.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_STOPPED) {
+                if (currentForegroundPackage == event.packageName) {
+                    currentForegroundPackage = null
+                }
+            }
+        }
+
+        lastEventTime = end
+        return currentForegroundPackage
     }
 
     private suspend fun getActiveBlock() = withContext(Dispatchers.IO) {
