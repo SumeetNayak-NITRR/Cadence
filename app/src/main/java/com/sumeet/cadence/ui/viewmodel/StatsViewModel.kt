@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sumeet.cadence.data.model.ActivityLog
 import com.sumeet.cadence.data.repository.RoutineRepository
 import com.sumeet.cadence.data.repository.TaskRepository
 import com.sumeet.cadence.data.repository.DistractionRepository
@@ -57,7 +58,12 @@ data class StatsUiState(
 
     // App Usage
     val topUsedApps: List<AppUsageUiModel> = emptyList(),
-    val totalScreenTimeMin: Int = 0
+    val totalScreenTimeMin: Int = 0,
+    
+    // Phase 3 Details
+    val recentFocusSessions: List<ActivityLog> = emptyList(),
+    val weeklyTasksCompletedData: List<Float> = List(7) { 0f },
+    val categoryDistribution: Map<String, Float> = emptyMap()
 )
 
 @HiltViewModel
@@ -141,6 +147,35 @@ class StatsViewModel @Inject constructor(
                 prevDistractions += distractions.size
             }
             
+            // Phase 3 Details Aggregation
+            val recentSessions = mutableListOf<ActivityLog>()
+            val weeklyTasksData = MutableList(7) { 0f }
+            val catTotals = mutableMapOf<String, Int>()
+            
+            for (i in 0 until 7) {
+                val day = startOfWeek.plusDays(i.toLong())
+                val dateKey = day.format(format)
+                
+                // Collect all done logs for recent sessions and category distribution
+                val logs = routineRepo.getTodayActivityLogs(dateKey).filter { it.status == "done" }
+                recentSessions.addAll(logs)
+                
+                for (log in logs) {
+                    val cat = log.category ?: "Other"
+                    catTotals[cat] = (catTotals[cat] ?: 0) + (log.durationMin ?: 0)
+                }
+                
+                // Tasks per day
+                val tasks = taskRepo.getTasksForDate(dateKey)
+                weeklyTasksData[i] = tasks.count { it.done }.toFloat()
+            }
+            
+            // Sort recent sessions descending by completedAt or dateKey
+            recentSessions.sortByDescending { it.completedAt ?: it.dateKey }
+            
+            val totalCatDuration = catTotals.values.sum().coerceAtLeast(1)
+            val catDist = catTotals.mapValues { it.value.toFloat() / totalCatDuration }
+            
             // Calculate a generic focus score based on real data
             val score = minOf(100, (totalFocusMin / 60) * 10 + (totalTasks * 2) - (totalDistractions * 2))
             
@@ -165,7 +200,11 @@ class StatsViewModel @Inject constructor(
                     distractionsTrendPositive = totalDistractions <= prevDistractions,
                     
                     weeklyFocusChartData = chartData,
-                    focusScore = if (score <= 0) 78 else score // Default to 78 if no data yet for UI preview
+                    focusScore = if (score <= 0) 78 else score, // Default to 78 if no data yet for UI preview
+                    
+                    recentFocusSessions = recentSessions.take(20),
+                    weeklyTasksCompletedData = weeklyTasksData,
+                    categoryDistribution = catDist
                 )
             }
 

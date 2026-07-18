@@ -9,6 +9,8 @@ import com.sumeet.cadence.data.model.RoutineBlock
 import com.sumeet.cadence.data.model.Task
 import com.sumeet.cadence.data.repository.RoutineRepository
 import com.sumeet.cadence.data.repository.TaskRepository
+import com.sumeet.cadence.data.repository.GoalRepository
+import com.sumeet.cadence.data.model.Goal
 import com.sumeet.cadence.util.todayDateKey
 import com.sumeet.cadence.util.toMinutes
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +32,7 @@ data class HomeUiState(
     val tasksTotal: Int = 0,
     val blocksDone: Int = 0,
     val blocksTotal: Int = 0,
+    val activeGoals: List<Goal> = emptyList(),
     val streak: Int = 0,
     val dateKey: String = todayDateKey()
 )
@@ -38,6 +41,7 @@ data class HomeUiState(
 class HomeViewModel @Inject constructor(
     private val routineRepo: RoutineRepository,
     private val taskRepo: TaskRepository,
+    private val goalRepo: GoalRepository,
     private val prefs: AppPreferences
 ) : ViewModel() {
 
@@ -65,6 +69,13 @@ class HomeViewModel @Inject constructor(
 
         // Load completed block IDs from remote
         loadCompletedBlocks()
+        
+        // Load active goals
+        viewModelScope.launch {
+            goalRepo.getActiveGoalsFlow().collect { goals ->
+                _uiState.update { it.copy(activeGoals = goals) }
+            }
+        }
 
         // Clock tick every 30s to refresh time-sensitive state
         startClockTick()
@@ -145,11 +156,12 @@ class HomeViewModel @Inject constructor(
 
     // ─── Task Actions ─────────────────────────────────────────────────────────
 
-    fun addTask(text: String) {
+    fun addTask(text: String, linkedGoalId: String? = null) {
         val task = Task(
             text    = text,
             dateKey = todayDateKey(),
-            done    = false
+            done    = false,
+            linkedGoalId = linkedGoalId
         )
         _uiState.update { it.copy(tasks = it.tasks + task) }
         viewModelScope.launch { taskRepo.addTask(task) }
@@ -162,7 +174,13 @@ class HomeViewModel @Inject constructor(
         val updated = tasks[idx].copy(done = !tasks[idx].done)
         tasks[idx]  = updated
         _uiState.update { it.copy(tasks = tasks, tasksDone = tasks.count { t -> t.done }) }
-        viewModelScope.launch { taskRepo.toggleTask(taskId, updated.done) }
+        viewModelScope.launch { 
+            taskRepo.toggleTask(taskId, updated.done) 
+            // If checking off a task, increment the linked goal progress
+            if (updated.done && updated.linkedGoalId != null) {
+                goalRepo.updateGoalProgress(updated.linkedGoalId, 10.0) // Arbitrary 10% or fixed increment per task
+            }
+        }
     }
 
     fun updateTask(taskId: String, newText: String) {
@@ -179,10 +197,19 @@ class HomeViewModel @Inject constructor(
 
     // ─── Block Actions ────────────────────────────────────────────────────────
 
-    fun markBlockDone(block: RoutineBlock)    = logActivity(block, "done")
-    fun markBlockSkipped(block: RoutineBlock) = logActivity(block, "skipped")
+    fun markBlockDone(block: RoutineBlock, linkedGoalId: String? = null) {
+        logActivity(block, "done", linkedGoalId)
+        if (linkedGoalId != null) {
+            val increment = (toMinutes(block.endTime) - toMinutes(block.startTime)).toDouble() / 60.0 // say, hours or arbitrary
+            viewModelScope.launch {
+                goalRepo.updateGoalProgress(linkedGoalId, increment)
+            }
+        }
+    }
+    
+    fun markBlockSkipped(block: RoutineBlock) = logActivity(block, "skipped", null)
 
-    private fun logActivity(block: RoutineBlock, status: String) {
+    private fun logActivity(block: RoutineBlock, status: String, linkedGoalId: String?) {
         completedBlockIds.add(block.id)
         
         recalculateBlocks()
@@ -199,7 +226,8 @@ class HomeViewModel @Inject constructor(
                 status      = status,
                 category    = block.category,
                 durationMin = toMinutes(block.endTime) - toMinutes(block.startTime),
-                completedAt = LocalDateTime.now().toString()
+                completedAt = LocalDateTime.now().toString(),
+                linkedGoalId = linkedGoalId
             )
             routineRepo.logActivity(log)
         }

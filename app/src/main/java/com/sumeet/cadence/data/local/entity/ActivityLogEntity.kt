@@ -17,6 +17,7 @@ data class ActivityLogEntity(
     @ColumnInfo(name = "journal_emoji") val journalEmoji: String? = null,
     @ColumnInfo(name = "journal_note") val journalNote: String? = null,
     @ColumnInfo(name = "completed_at") val completedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "linked_goal_id") val linkedGoalId: String? = null,
     @ColumnInfo(name = "supabase_id") val supabaseId: String? = null
 ) {
     fun toModel() = ActivityLog(
@@ -25,7 +26,8 @@ data class ActivityLogEntity(
         status      = status,
         category    = category,
         durationMin = durationMin,
-        completedAt = completedAt.toString()
+        completedAt = completedAt.toString(),
+        linkedGoalId = linkedGoalId
     )
 }
 
@@ -35,4 +37,5 @@ fun ActivityLog.toEntity() = ActivityLogEntity(
     status      = status,
     dateKey     = dateKey,
     durationMin = durationMin ?: 0,
+    linkedGoalId = linkedGoalId
 )

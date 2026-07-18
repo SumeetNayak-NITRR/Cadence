@@ -10,6 +10,10 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.sumeet.cadence.R
+import com.sumeet.cadence.data.model.ActivityLog
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.UUID
 import com.sumeet.cadence.data.AppPreferences
 import com.sumeet.cadence.data.FocusState
 import com.sumeet.cadence.data.repository.DistractionRepository
@@ -25,6 +29,9 @@ class RoutineMonitorService : Service() {
 
     @Inject
     lateinit var routineRepository: RoutineRepository
+
+    @Inject
+    lateinit var goalRepository: com.sumeet.cadence.data.repository.GoalRepository
 
     @Inject
     lateinit var appPreferences: AppPreferences
@@ -99,6 +106,29 @@ class RoutineMonitorService : Service() {
                             "Focus Session Complete",
                             "Take a break! You've earned it."
                         )
+                        
+                        // Log activity if linked to a Goal
+                        val goalId = FocusState.linkedGoalId.value
+                        if (goalId != null) {
+                            serviceScope.launch {
+                                val log = ActivityLog(
+                                    blockId = UUID.randomUUID().toString(),
+                                    dateKey = LocalDate.now().toString(),
+                                    status = "done",
+                                    category = "Focus",
+                                    durationMin = 25,
+                                    completedAt = LocalDateTime.now().toString(),
+                                    linkedGoalId = goalId
+                                )
+                                routineRepository.logActivity(log)
+                                
+                                // Increment goal progress (using the 25 minutes = ~0.4 hours increment or custom value)
+                                // Standard Pomodoro gives a small bump, let's just push a 25/60 increment or 0.4
+                                goalRepository.incrementGoalProgress(goalId, 25.0 / 60.0)
+                            }
+                            FocusState.setLinkedGoalId(null) // Reset after logging
+                        }
+
                         if (appPreferences.soundEnabled.value) {
                             try {
                                 val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)

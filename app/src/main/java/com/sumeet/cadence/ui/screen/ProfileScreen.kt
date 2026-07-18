@@ -138,27 +138,7 @@ fun ProfileScreen(
 
         Spacer(Modifier.height(Spacing.md))
 
-        EyebrowSection(label = "Distraction Blocker")
-        AppCard(
-            modifier = Modifier.padding(horizontal = Spacing.screen),
-            onClick = { navController.navigate(Screen.AppWhitelist.route) }
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text("Allowed Apps", style = typo.bodyMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.Medium))
-                    Text("Select which apps can bypass the blocker", style = typo.caption.copy(color = colors.textSecondary))
-                }
-                Icon(Icons.Outlined.ChevronRight, contentDescription = "Go", tint = colors.textMuted)
-            }
-        }
 
-        Spacer(Modifier.height(Spacing.md))
 
         // ── Permissions ────────────────────────────────────────────────────────
         EyebrowSection(label = "Permissions")

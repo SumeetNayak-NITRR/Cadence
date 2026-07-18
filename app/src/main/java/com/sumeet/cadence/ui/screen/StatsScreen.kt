@@ -9,7 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.HourglassEmpty
-import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -78,10 +79,10 @@ fun StatsScreen(
         // Content
         Box(modifier = Modifier.fillMaxSize()) {
             when (selectedTab) {
-                0 -> OverviewTabContent(uiState, viewModel)
-                1 -> FocusHistoryTab(viewModel)
-                2 -> TaskHistoryTab(viewModel)
-                3 -> RoutineInsightsTab(viewModel)
+                0 -> OverviewTabContent(uiState, viewModel, navController)
+                1 -> FocusHistoryTab(uiState)
+                2 -> TaskHistoryTab(uiState)
+                3 -> RoutineInsightsTab(uiState)
             }
         }
     }
@@ -153,7 +154,7 @@ fun CustomTabRow(
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun OverviewTabContent(uiState: StatsUiState, viewModel: StatsViewModel) {
+fun OverviewTabContent(uiState: StatsUiState, viewModel: StatsViewModel, navController: NavController) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
 
@@ -328,6 +329,29 @@ fun OverviewTabContent(uiState: StatsUiState, viewModel: StatsViewModel) {
                         )
                     }
                 }
+            }
+        }
+
+        Spacer(Modifier.height(Spacing.xl))
+
+        // App Tracking
+        AppCard(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { navController.navigate(Screen.AppWhitelist.route) }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("APP TRACKING", style = typo.eyebrow.copy(color = colors.textMuted, letterSpacing = 1.5.sp))
+                    Spacer(Modifier.height(4.dp))
+                    Text("Manage Blocked & Allowed Apps", style = typo.bodyMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.Medium))
+                }
+                Icon(Icons.Outlined.ChevronRight, contentDescription = "Go", tint = colors.textMuted)
             }
         }
     }
@@ -554,55 +578,171 @@ fun FocusLineChart(data: List<Float>, modifier: Modifier = Modifier) {
 // -----------------------------------------------------------------------------
 
 @Composable
-fun FocusHistoryTab(viewModel: StatsViewModel) {
+fun FocusHistoryTab(uiState: StatsUiState) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
     
-    Column(modifier = Modifier.fillMaxSize().padding(Spacing.screen)) {
-        Text("Focus sessions", style = typo.eyebrow.copy(color = colors.textMuted))
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Spacing.screen)
+            .padding(bottom = 100.dp)
+    ) {
+        Text("RECENT FOCUS SESSIONS", style = typo.eyebrow.copy(color = colors.textMuted))
+        Spacer(Modifier.height(Spacing.md))
+        
+        if (uiState.recentFocusSessions.isEmpty()) {
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "No focus sessions recorded yet.",
+                    style = typo.bodyMedium.copy(color = colors.textSecondary)
+                )
+            }
+        } else {
+            uiState.recentFocusSessions.forEach { session ->
+                AppCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(session.category ?: "Focus", style = typo.bodyMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.Medium))
+                            Spacer(Modifier.height(2.dp))
+                            Text(session.dateKey, style = typo.caption.copy(color = colors.textSecondary))
+                        }
+                        Text("${session.durationMin ?: 0} min", style = typo.headingMedium.copy(color = colors.primary))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TaskHistoryTab(uiState: StatsUiState) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Spacing.screen)
+            .padding(bottom = 100.dp)
+    ) {
+        Text("TASKS COMPLETED (LAST 7 DAYS)", style = typo.eyebrow.copy(color = colors.textMuted))
         Spacer(Modifier.height(Spacing.md))
         
         AppCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                "Focus history is currently aggregating data...",
-                style = typo.bodyMedium.copy(color = colors.textSecondary)
+            TaskBarChart(
+                data = uiState.weeklyTasksCompletedData,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(200.dp)
             )
         }
     }
 }
 
 @Composable
-fun TaskHistoryTab(viewModel: StatsViewModel) {
+fun TaskBarChart(data: List<Float>, modifier: Modifier = Modifier) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
+    val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     
-    Column(modifier = Modifier.fillMaxSize().padding(Spacing.screen)) {
-        Text("Task completion", style = typo.eyebrow.copy(color = colors.textMuted))
-        Spacer(Modifier.height(Spacing.md))
+    // Animate bar heights
+    var animationPlayed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { animationPlayed = true }
+    
+    val fillFraction by animateFloatAsState(
+        targetValue = if (animationPlayed) 1f else 0f,
+        animationSpec = tween(1000, easing = FastOutSlowInEasing),
+        label = "barAnim"
+    )
+
+    Box(modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(top = 16.dp, bottom = 32.dp)) {
+            val maxData = (data.maxOrNull() ?: 0f).coerceAtLeast(5f)
+            val width = size.width
+            val height = size.height
+            val barWidth = (width / data.size) * 0.5f
+            val spacing = (width / data.size)
+            
+            val gridColor = colors.outline.copy(alpha = 0.3f)
+            drawLine(gridColor, Offset(0f, height), Offset(width, height), strokeWidth = 1f)
+            drawLine(gridColor, Offset(0f, height / 2), Offset(width, height / 2), strokeWidth = 1f)
+            drawLine(gridColor, Offset(0f, 0f), Offset(width, 0f), strokeWidth = 1f)
+            
+            data.forEachIndexed { index, value ->
+                val x = (index * spacing) + (spacing / 2) - (barWidth / 2)
+                val targetBarHeight = (value / maxData) * height
+                val barHeight = targetBarHeight * fillFraction
+                val y = height - barHeight
+                
+                drawRoundRect(
+                    color = colors.primary,
+                    topLeft = Offset(x, y),
+                    size = Size(barWidth, barHeight),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+                )
+            }
+        }
         
-        AppCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                "Task history heatmap will populate after 7 days of activity.",
-                style = typo.bodyMedium.copy(color = colors.textSecondary)
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            days.forEach { day ->
+                Text(text = day, style = typo.caption.copy(color = colors.textMuted))
+            }
         }
     }
 }
 
 @Composable
-fun RoutineInsightsTab(viewModel: StatsViewModel) {
+fun RoutineInsightsTab(uiState: StatsUiState) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
     
-    Column(modifier = Modifier.fillMaxSize().padding(Spacing.screen)) {
-        Text("Routine completion by category", style = typo.eyebrow.copy(color = colors.textMuted))
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Spacing.screen)
+            .padding(bottom = 100.dp)
+    ) {
+        Text("FOCUS DISTRIBUTION", style = typo.eyebrow.copy(color = colors.textMuted))
         Spacer(Modifier.height(Spacing.md))
         
-        AppCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                "Category breakdown requires more data to generate insights.",
-                style = typo.bodyMedium.copy(color = colors.textSecondary)
-            )
+        if (uiState.categoryDistribution.isEmpty()) {
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "No category data available.",
+                    style = typo.bodyMedium.copy(color = colors.textSecondary)
+                )
+            }
+        } else {
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    uiState.categoryDistribution.forEach { (cat, pct) ->
+                        val pctInt = (pct * 100).toInt()
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(cat, style = typo.bodyMedium.copy(color = colors.textPrimary), modifier = Modifier.weight(0.3f))
+                            Box(modifier = Modifier.weight(0.5f).height(8.dp).clip(RoundedCornerShape(50)).background(colors.surface)) {
+                                Box(modifier = Modifier.fillMaxWidth(pct).height(8.dp).clip(RoundedCornerShape(50)).background(colors.primary))
+                            }
+                            Text("$pctInt%", style = typo.monoNumbers.copy(color = colors.textSecondary), modifier = Modifier.weight(0.2f), textAlign = TextAlign.End)
+                        }
+                    }
+                }
+            }
         }
     }
 }

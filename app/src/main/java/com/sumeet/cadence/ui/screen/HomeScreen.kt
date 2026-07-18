@@ -16,11 +16,17 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.sumeet.cadence.data.model.Goal
 import com.sumeet.cadence.data.model.RoutineBlock
 import com.sumeet.cadence.data.model.Task
 import com.sumeet.cadence.ui.component.*
@@ -127,6 +134,9 @@ fun HomeScreen(
                     block = uiState.currentBlock,
                     isPomoRunning = viewModel.isPomoRunning.collectAsStateWithLifecycle().value,
                     pomoTimeLeft = viewModel.pomoTimeLeft.collectAsStateWithLifecycle().value,
+                    onStartPomo = { viewModel.startPomodoro() },
+                    onPausePomo = { viewModel.pausePomodoro() },
+                    onResetPomo = { viewModel.resetPomodoro() },
                     onDone = { 
                         blockToComplete = it
                         showJournalSheet = true 
@@ -179,7 +189,7 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(Spacing.sm))
             }
-            items(uiState.tasks) { task ->
+            items(uiState.tasks, key = { it.id }) { task ->
                 TaskRow(
                     task = task,
                     onToggle = { viewModel.toggleTask(task.id) },
@@ -190,8 +200,8 @@ fun HomeScreen(
             }
             item {
                 AddTaskRow(
-                    onAdd = { viewModel.addTask(it) },
-                    modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs)
+                    activeGoals = uiState.activeGoals,
+                    onAdd = { text, goalId -> viewModel.addTask(text, goalId) }
                 )
             }
         }
@@ -212,14 +222,15 @@ fun HomeScreen(
             ) {
                 MicroJournalSheetContent(
                     block = blockToComplete!!,
-                    onSave = { note, mood ->
-                        viewModel.markBlockDone(blockToComplete!!)
+                    activeGoals = uiState.activeGoals,
+                    onSave = { note, mood, goalId ->
+                        viewModel.markBlockDone(blockToComplete!!, goalId)
                         coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
                             if (!sheetState.isVisible) showJournalSheet = false
                         }
                     },
                     onSkip = {
-                        viewModel.markBlockDone(blockToComplete!!)
+                        viewModel.markBlockSkipped(blockToComplete!!)
                         coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
                             if (!sheetState.isVisible) showJournalSheet = false
                         }
@@ -318,6 +329,9 @@ fun CurrentBlockCard(
     block: RoutineBlock?,
     isPomoRunning: Boolean,
     pomoTimeLeft: Int,
+    onStartPomo: () -> Unit,
+    onPausePomo: () -> Unit,
+    onResetPomo: () -> Unit,
     onDone: (RoutineBlock) -> Unit,
     onSkip: (RoutineBlock) -> Unit
 ) {
@@ -413,8 +427,48 @@ fun CurrentBlockCard(
 
                     Spacer(Modifier.height(Spacing.lg))
                     AppProgressBar(progress = progress, color = accentColor)
+                    
+                    Spacer(Modifier.height(Spacing.xl))
+
+                    // Pomodoro Timer UI
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radius.md))
+                            .background(if (isNeum) Color.Transparent else colors.background)
+                            .then(if (isNeum) Modifier.neumorphicInset(Radius.md) else Modifier)
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val mins = pomoTimeLeft / 60
+                        val secs = pomoTimeLeft % 60
+                        val timeString = String.format("%02d:%02d", mins, secs)
+                        
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Timer, contentDescription = "Pomodoro", tint = colors.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(timeString, style = typo.headingMedium.copy(color = colors.textPrimary, letterSpacing = 1.sp))
+                        }
+                        
+                        Row {
+                            if (isPomoRunning) {
+                                IconButton(onClick = onPausePomo) {
+                                    Icon(Icons.Outlined.Pause, contentDescription = "Pause", tint = colors.textPrimary)
+                                }
+                            } else {
+                                IconButton(onClick = onStartPomo) {
+                                    Icon(Icons.Outlined.PlayArrow, contentDescription = "Start", tint = colors.textPrimary)
+                                }
+                            }
+                            IconButton(onClick = onResetPomo) {
+                                Icon(Icons.Outlined.Stop, contentDescription = "Stop", tint = colors.textMuted)
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(Spacing.lg))
-                    Divider(color = colors.outline, thickness = 0.5.dp)
+                    HorizontalDivider(color = colors.outline, thickness = 0.5.dp)
                     Spacer(Modifier.height(Spacing.sm))
 
                     Row(
@@ -560,13 +614,20 @@ fun TaskRow(
 }
 
 @Composable
-fun AddTaskRow(onAdd: (String) -> Unit, modifier: Modifier = Modifier) {
+fun AddTaskRow(
+    activeGoals: List<Goal>,
+    onAdd: (String, String?) -> Unit, 
+    modifier: Modifier = Modifier
+) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
     val isNeum = LocalIsNeumorphic.current
-    var text by remember { mutableStateOf("") }
     
-    Box(
+    var text by remember { mutableStateOf("") }
+    var expanded by remember { mutableStateOf(false) }
+    var selectedGoal by remember { mutableStateOf<Goal?>(null) }
+    
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .then(
@@ -589,8 +650,9 @@ fun AddTaskRow(onAdd: (String) -> Unit, modifier: Modifier = Modifier) {
             keyboardActions = KeyboardActions(
                 onDone = {
                     if (text.isNotBlank()) {
-                        onAdd(text)
+                        onAdd(text, selectedGoal?.id)
                         text = ""
+                        selectedGoal = null
                     }
                 }
             ),
@@ -601,6 +663,45 @@ fun AddTaskRow(onAdd: (String) -> Unit, modifier: Modifier = Modifier) {
                 innerTextField()
             }
         )
+
+        if (text.isNotBlank() && activeGoals.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.surfaceHigh)
+                        .clickable { expanded = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.primary)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = selectedGoal?.label ?: "Link Goal",
+                        style = typo.caption.copy(color = colors.primary)
+                    )
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.primary)
+                }
+
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    modifier = Modifier.background(colors.surface)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("None", color = colors.textPrimary) },
+                        onClick = { selectedGoal = null; expanded = false }
+                    )
+                    activeGoals.forEach { goal ->
+                        DropdownMenuItem(
+                            text = { Text(goal.label, color = colors.textPrimary) },
+                            onClick = { selectedGoal = goal; expanded = false }
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -654,13 +755,16 @@ fun DayProgressFooter(blocksDone: Int, blocksTotal: Int, modifier: Modifier = Mo
 @Composable
 fun MicroJournalSheetContent(
     block: RoutineBlock,
-    onSave: (String, String) -> Unit,
+    activeGoals: List<Goal>,
+    onSave: (String, String, String?) -> Unit,
     onSkip: () -> Unit
 ) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
     var note by remember { mutableStateOf("") }
     var selectedMood by remember { mutableStateOf<String?>(null) }
+    var selectedGoal by remember { mutableStateOf<Goal?>(null) }
+    var expanded by remember { mutableStateOf(false) }
     val moods = listOf("🔥", "👍", "😐", "🥱", "👎")
 
     Column(
@@ -706,7 +810,7 @@ fun MicroJournalSheetContent(
             onValueChange = { note = it },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(100.dp)
+                .height(80.dp)
                 .clip(RoundedCornerShape(Radius.md))
                 .background(colors.surface)
                 .padding(Spacing.md),
@@ -719,7 +823,49 @@ fun MicroJournalSheetContent(
             }
         )
         
-        Spacer(Modifier.height(Spacing.xxl))
+        if (activeGoals.isNotEmpty()) {
+            Spacer(Modifier.height(Spacing.md))
+            Text("Did you work towards a goal?", style = typo.labelMedium.copy(color = colors.textSecondary))
+            Spacer(Modifier.height(8.dp))
+            Box {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceHigh)
+                        .clickable { expanded = true }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = selectedGoal?.label ?: "Select a Goal",
+                        style = typo.bodyMedium.copy(color = colors.textPrimary)
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.primary)
+                }
+
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    modifier = Modifier.background(colors.surface)
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("None", color = colors.textPrimary) },
+                        onClick = { selectedGoal = null; expanded = false }
+                    )
+                    activeGoals.forEach { goal ->
+                        DropdownMenuItem(
+                            text = { Text(goal.label, color = colors.textPrimary) },
+                            onClick = { selectedGoal = goal; expanded = false }
+                        )
+                    }
+                }
+            }
+        }
+        
+        Spacer(Modifier.height(Spacing.xl))
         
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -730,7 +876,7 @@ fun MicroJournalSheetContent(
             }
             Spacer(Modifier.width(8.dp))
             Button(
-                onClick = { onSave(note, selectedMood ?: "") },
+                onClick = { onSave(note, selectedMood ?: "", selectedGoal?.id) },
                 colors = ButtonDefaults.buttonColors(containerColor = colors.primary)
             ) {
                 Text("Save", style = typo.labelLarge.copy(color = colors.onPrimary))

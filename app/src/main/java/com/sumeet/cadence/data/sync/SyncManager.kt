@@ -102,10 +102,22 @@ class SyncManager @Inject constructor(
                 db.from("routine_blocks").upsert(blocks)
             }
 
-            // We push all tasks (could be optimized later)
-            // Wait, we need a DAO method that gets all tasks, or we just push today's tasks for now.
-            // But this ensures local seed data gets pushed to Supabase!
-            Log.d(TAG, "Pushed local blocks to remote")
+            val tasks = taskDao.getAllTasksOnce().map { it.toModel() }
+            if (tasks.isNotEmpty()) {
+                db.from("tasks").upsert(tasks)
+            }
+
+            val goals = goalDao.getAllGoalsOnce().map { it.toModel() }
+            if (goals.isNotEmpty()) {
+                db.from("goals").upsert(goals)
+            }
+
+            val logs = logDao.getAllActivityLogsOnce().map { it.toModel() }
+            if (logs.isNotEmpty()) {
+                db.from("activity_log").upsert(logs)
+            }
+
+            Log.d(TAG, "Pushed local data to remote successfully")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to push local data: ${e.message}")
         }

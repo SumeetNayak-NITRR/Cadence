@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.sumeet.cadence.data.local.dao.ActivityLogDao
 import com.sumeet.cadence.data.local.dao.AppUsageDao
 import com.sumeet.cadence.data.local.dao.GoalDao
@@ -23,7 +25,7 @@ import com.sumeet.cadence.data.local.entity.TaskEntity
         GoalEntity::class,
         AppUsageSessionEntity::class,
     ],
-    version = 3,
+    version = 5,
     exportSchema = false
 )
 abstract class CadenceDatabase : RoomDatabase() {
@@ -37,6 +39,20 @@ abstract class CadenceDatabase : RoomDatabase() {
     companion object {
         @Volatile private var INSTANCE: CadenceDatabase? = null
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN linked_goal_id TEXT")
+                db.execSQL("ALTER TABLE activity_log ADD COLUMN linked_goal_id TEXT")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE goals ADD COLUMN category TEXT")
+                db.execSQL("ALTER TABLE goals ADD COLUMN target_date TEXT")
+            }
+        }
+
         fun getInstance(context: Context): CadenceDatabase =
             INSTANCE ?: synchronized(this) {
                 Room.databaseBuilder(
@@ -44,6 +60,7 @@ abstract class CadenceDatabase : RoomDatabase() {
                     CadenceDatabase::class.java,
                     "cadence.db"
                 )
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     // Dev only — safe to remove before final release
                     .fallbackToDestructiveMigration()
                     .build()

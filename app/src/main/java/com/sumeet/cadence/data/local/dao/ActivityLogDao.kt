@@ -13,6 +13,12 @@ interface ActivityLogDao {
     @Query("SELECT * FROM activity_log WHERE date_key = :dateKey ORDER BY completed_at DESC")
     suspend fun getLogsForDateOnce(dateKey: String): List<ActivityLogEntity>
 
+    @Query("SELECT * FROM activity_log")
+    suspend fun getAllActivityLogsOnce(): List<ActivityLogEntity>
+
+    @Query("SELECT * FROM activity_log WHERE linked_goal_id = :goalId ORDER BY completed_at ASC")
+    fun getLogsForGoal(goalId: String): Flow<List<ActivityLogEntity>>
+
     @Query("SELECT * FROM activity_log WHERE date_key >= :fromDate ORDER BY date_key DESC, completed_at DESC")
     suspend fun getLogsSince(fromDate: String): List<ActivityLogEntity>
 

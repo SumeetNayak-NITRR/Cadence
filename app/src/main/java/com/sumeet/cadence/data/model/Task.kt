@@ -12,5 +12,6 @@ data class Task(
     @SerialName("date_key") val dateKey: String = "",
     @SerialName("carried_over") val carriedOver: Boolean = false,
     @SerialName("completed_at") val completedAt: String? = null,
-    @SerialName("created_at") val createdAt: String? = null
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("linked_goal_id") val linkedGoalId: String? = null
 )

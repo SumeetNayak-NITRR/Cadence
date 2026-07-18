@@ -104,6 +104,10 @@ class RoutineRepository @Inject constructor(
         }
     }
 
+    fun getLogsForGoal(goalId: String): Flow<List<ActivityLog>> {
+        return logDao.getLogsForGoal(goalId).map { list -> list.map { it.toModel() } }
+    }
+
     suspend fun logActivity(log: ActivityLog): Boolean {
         return try {
             // Room: Upsert local

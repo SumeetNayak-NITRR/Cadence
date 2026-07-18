@@ -10,5 +10,6 @@ data class ActivityLog(
     @SerialName("status") val status: String,
     @SerialName("category") val category: String? = null,
     @SerialName("duration_min") val durationMin: Int? = null,
-    @SerialName("completed_at") val completedAt: String? = null
+    @SerialName("completed_at") val completedAt: String? = null,
+    @SerialName("linked_goal_id") val linkedGoalId: String? = null
 )

@@ -1,0 +1,608 @@
+package com.sumeet.cadence.ui.screen
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import com.sumeet.cadence.data.model.Goal
+import com.sumeet.cadence.data.model.Task
+import com.sumeet.cadence.ui.theme.LocalAppColors
+import com.sumeet.cadence.ui.theme.LocalAppTypography
+import com.sumeet.cadence.ui.viewmodel.GoalDetailViewModel
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GoalDetailScreen(
+    navController: NavController,
+    viewModel: GoalDetailViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+
+    val goal = uiState.goal
+
+    if (goal == null) {
+        Box(modifier = Modifier.fillMaxSize().background(colors.background), contentAlignment = Alignment.Center) {
+            if (uiState.isLoading) {
+                CircularProgressIndicator(color = colors.primary)
+            } else {
+                Text("Goal not found", style = typo.bodyMedium.copy(color = colors.textPrimary))
+            }
+        }
+        return
+    }
+
+    var showMenu by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(goal.label, style = typo.headingMedium.copy(color = colors.textPrimary)) },
+                navigationIcon = {
+                    IconButton(onClick = { navController.navigateUp() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "More Options", tint = colors.textPrimary)
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        modifier = Modifier.background(colors.surfaceHigh)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Edit Goal", style = typo.bodyMedium.copy(color = colors.textPrimary)) },
+                            leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, tint = colors.textPrimary) },
+                            onClick = {
+                                showMenu = false
+                                showEditDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete Goal", style = typo.bodyMedium.copy(color = colors.danger)) },
+                            leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = colors.danger) },
+                            onClick = {
+                                showMenu = false
+                                showDeleteConfirm = true
+                            }
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.background
+                )
+            )
+        },
+        containerColor = colors.background
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                GoalHeader(goal = goal)
+            }
+
+            item {
+                GoalStatsGrid(uiState = uiState)
+            }
+
+            item {
+                GoalBarChart(weeklyHistory = uiState.weeklyHistory)
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    WhatsLeftCard(
+                        modifier = Modifier.weight(1f),
+                        tasks = uiState.tasks,
+                        onToggleTask = { viewModel.toggleTask(it) }
+                    )
+                    DistractionCostCard(
+                        modifier = Modifier.weight(1f),
+                        distractionCost = uiState.distractionCostHours,
+                        goalCategory = goal.category ?: "this goal"
+                    )
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("MILESTONES", style = typo.labelMedium.copy(color = colors.textSecondary))
+                    TextButton(onClick = { /* Show add dialog or sheet */ }) {
+                        Icon(Icons.Default.Add, contentDescription = "Add", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add")
+                    }
+                }
+            }
+
+            items(uiState.tasks, key = { it.id }) { task ->
+                MilestoneRow(
+                    task = task,
+                    onToggle = { viewModel.toggleTask(task.id) }
+                )
+            }
+        }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete Goal", style = typo.headingMedium.copy(color = colors.textPrimary)) },
+            text = { Text("Are you sure you want to delete this goal? This action cannot be undone.", style = typo.bodyMedium.copy(color = colors.textSecondary)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    viewModel.deleteGoal(onDeleted = {
+                        navController.navigateUp()
+                    })
+                }) {
+                    Text("Delete", style = typo.labelLarge.copy(color = colors.danger))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel", style = typo.labelLarge.copy(color = colors.textPrimary))
+                }
+            },
+            containerColor = colors.surfaceHigh
+        )
+    }
+
+    if (showEditDialog) {
+        EditGoalDialog(
+            goal = goal,
+            onDismiss = { showEditDialog = false },
+            onSave = { label, category, targetDate, targetValue ->
+                viewModel.updateGoal(label, category, targetDate, targetValue)
+                showEditDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+fun EditGoalDialog(
+    goal: Goal,
+    onDismiss: () -> Unit,
+    onSave: (label: String, category: String, targetDate: String, targetValue: Double) -> Unit
+) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+
+    var label by remember { mutableStateOf(goal.label) }
+    var category by remember { mutableStateOf(goal.category ?: "") }
+    var targetDate by remember { mutableStateOf(goal.targetDate ?: "") }
+    var targetValueStr by remember { mutableStateOf(goal.targetValue?.toString() ?: "100.0") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Goal", style = typo.headingMedium.copy(color = colors.textPrimary)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("Goal Title") },
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = colors.textPrimary, unfocusedTextColor = colors.textPrimary)
+                )
+                OutlinedTextField(
+                    value = category,
+                    onValueChange = { category = it },
+                    label = { Text("Category (Optional)") },
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = colors.textPrimary, unfocusedTextColor = colors.textPrimary)
+                )
+                OutlinedTextField(
+                    value = targetDate,
+                    onValueChange = { targetDate = it },
+                    label = { Text("Target Date (Optional)") },
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = colors.textPrimary, unfocusedTextColor = colors.textPrimary)
+                )
+                OutlinedTextField(
+                    value = targetValueStr,
+                    onValueChange = { targetValueStr = it },
+                    label = { Text("Target Value") },
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = colors.textPrimary, unfocusedTextColor = colors.textPrimary)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val tv = targetValueStr.toDoubleOrNull() ?: 100.0
+                    onSave(label, category, targetDate, tv)
+                },
+                enabled = label.isNotBlank()
+            ) {
+                Text("Save", style = typo.labelLarge.copy(color = colors.primary))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", style = typo.labelLarge.copy(color = colors.textPrimary))
+            }
+        },
+        containerColor = colors.surfaceHigh
+    )
+}
+
+@Composable
+fun GoalHeader(goal: Goal) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+
+    val progress = if (goal.targetValue != null && goal.targetValue > 0) {
+        (goal.currentValue ?: 0.0) / goal.targetValue
+    } else {
+        0.0
+    }
+    
+    val targetDate = goal.targetDate ?: "No date"
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Circular Progress
+        Box(
+            modifier = Modifier.size(100.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(80.dp)) {
+                drawArc(
+                    color = colors.outline,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
+                )
+                drawArc(
+                    color = colors.primary,
+                    startAngle = -90f,
+                    sweepAngle = (progress * 360f).toFloat(),
+                    useCenter = false,
+                    style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+            Text(
+                if (progress >= 1.0) "complete" else "${(progress * 100).roundToInt()}%",
+                style = typo.caption.copy(color = colors.textSecondary)
+            )
+        }
+        
+        Spacer(modifier = Modifier.width(16.dp))
+        
+        Column {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (goal.category != null) {
+                    BadgePill(text = goal.category, color = Color(0xFF0F5132), textColor = Color(0xFFC3E6CB))
+                }
+                if (goal.active) {
+                    BadgePill(text = "Active", color = Color(0xFF084298), textColor = Color(0xFFCFE2FF))
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Target: $targetDate", style = typo.bodyMedium.copy(color = colors.textSecondary))
+        }
+    }
+}
+
+@Composable
+fun BadgePill(text: String, color: Color, textColor: Color) {
+    val typo = LocalAppTypography.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(color)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        Text(text, style = typo.caption.copy(color = textColor, fontWeight = FontWeight.Bold))
+    }
+}
+
+@Composable
+fun GoalStatsGrid(uiState: com.sumeet.cadence.ui.viewmodel.GoalDetailUiState) {
+    val goal = uiState.goal ?: return
+    
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Time Invested
+        StatCard(
+            modifier = Modifier.weight(1f),
+            title = "TIME INVESTED",
+            value = "${String.format("%.1f", uiState.totalHoursInvested)}h",
+            subtitle = "${String.format("%.1f", uiState.hoursThisWeek)}h this week",
+            bottomText = "${String.format("%.1f", uiState.hoursLastWeek)}h vs last week"
+        )
+        // Milestones
+        StatCard(
+            modifier = Modifier.weight(1f),
+            title = "MILESTONES",
+            value = "${uiState.milestonesCompleted}/${uiState.milestonesTotal}",
+            subtitle = "Completed",
+            bottomText = "${uiState.milestonesTotal - uiState.milestonesCompleted} remaining"
+        )
+    }
+    
+    Spacer(modifier = Modifier.height(16.dp))
+    
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Consistency
+        StatCard(
+            modifier = Modifier.weight(1f),
+            title = "CONSISTENCY",
+            value = "${uiState.consistency.roundToInt()}%",
+            subtitle = "${uiState.consistencyBlocks}/7 blocks this week",
+            bottomText = ""
+        )
+        
+        // Progress
+        StatCard(
+            modifier = Modifier.weight(1f),
+            title = goal.unit?.uppercase() ?: "PROGRESS",
+            value = "${goal.currentValue?.roundToInt()}/${goal.targetValue?.roundToInt()}",
+            subtitle = "Target",
+            bottomText = "Est. Oct 2026"
+        )
+    }
+}
+
+@Composable
+fun StatCard(
+    modifier: Modifier = Modifier,
+    title: String,
+    value: String,
+    subtitle: String,
+    bottomText: String
+) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface)
+            .padding(16.dp)
+    ) {
+        Column {
+            Text(title, style = typo.caption.copy(color = colors.textSecondary))
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(value, style = typo.headingLarge.copy(color = colors.textPrimary, fontSize = 28.sp))
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(subtitle, style = typo.bodyMedium.copy(color = colors.textSecondary))
+            Spacer(modifier = Modifier.height(8.dp))
+            if (bottomText.isNotEmpty()) {
+                Text(bottomText, style = typo.caption.copy(color = colors.textMuted))
+            }
+        }
+    }
+}
+
+@Composable
+fun GoalBarChart(weeklyHistory: List<com.sumeet.cadence.ui.viewmodel.WeeklyStats>) {
+    if (weeklyHistory.isEmpty()) return
+    
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    
+    val maxHours = weeklyHistory.maxOfOrNull { it.hours }?.coerceAtLeast(1.0) ?: 1.0
+    val avgHours = weeklyHistory.map { it.hours }.average()
+    
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface)
+            .padding(16.dp)
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("HOURS INVESTED — LAST 8 WEEKS", style = typo.caption.copy(color = colors.textSecondary))
+                Text(
+                    "Avg ${String.format("%.1f", avgHours)}h · Best ${String.format("%.1f", maxHours)}h", 
+                    style = typo.caption.copy(color = colors.textMuted)
+                )
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+            
+            Canvas(modifier = Modifier.fillMaxWidth().height(80.dp)) {
+                val barWidth = size.width / (weeklyHistory.size * 2f)
+                val spacing = barWidth
+                
+                weeklyHistory.forEachIndexed { index, stat ->
+                    val barHeight = (stat.hours / maxHours).toFloat() * size.height
+                    val x = index * (barWidth + spacing) + spacing / 2
+                    
+                    val color = if (index == weeklyHistory.lastIndex) colors.primary else Color.DarkGray
+                    
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(x, size.height - barHeight),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                weeklyHistory.forEach { stat ->
+                    Text(stat.weekLabel, style = typo.caption.copy(color = colors.textMuted, fontSize = 10.sp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WhatsLeftCard(
+    modifier: Modifier = Modifier,
+    tasks: List<Task>,
+    onToggleTask: (String) -> Unit
+) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    
+    val incomplete = tasks.filter { !it.done }.take(2)
+    
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface)
+            .padding(16.dp)
+    ) {
+        Column {
+            Text("WHAT'S LEFT TO DO", style = typo.caption.copy(color = colors.textSecondary))
+            Spacer(modifier = Modifier.height(12.dp))
+            if (incomplete.isEmpty()) {
+                Text("All milestones completed!", style = typo.bodyMedium.copy(color = colors.textPrimary))
+            } else {
+                incomplete.forEach { task ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { onToggleTask(task.id) }.padding(vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Outlined.Circle, contentDescription = "Todo", modifier = Modifier.size(16.dp), tint = colors.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(task.text, style = typo.bodyMedium.copy(color = colors.textPrimary))
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("At your current pace", style = typo.caption.copy(color = colors.textMuted))
+            Text("On track", style = typo.caption.copy(color = Color(0xFF0F5132), fontWeight = FontWeight.Bold))
+        }
+    }
+}
+
+@Composable
+fun DistractionCostCard(
+    modifier: Modifier = Modifier,
+    distractionCost: Double,
+    goalCategory: String
+) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface)
+            .padding(16.dp)
+    ) {
+        Column {
+            Text("DISTRACTION COST THIS WEEK", style = typo.caption.copy(color = colors.textSecondary))
+            Spacer(modifier = Modifier.height(12.dp))
+            Text("${String.format("%.1f", distractionCost)}h", style = typo.headingLarge.copy(color = Color(0xFFDC3545), fontSize = 28.sp))
+            Text("lost to apps during goal blocks", style = typo.bodyMedium.copy(color = colors.textSecondary))
+            Spacer(modifier = Modifier.height(16.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF421C1C))
+                    .padding(8.dp)
+            ) {
+                Text("Recovering this = +${String.format("%.1f", distractionCost)}h/week toward $goalCategory", style = typo.caption.copy(color = Color(0xFFDC3545)))
+            }
+        }
+    }
+}
+
+@Composable
+fun MilestoneRow(task: Task, onToggle: () -> Unit) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onToggle() }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = if (task.done) Icons.Outlined.CheckCircle else Icons.Outlined.Circle,
+            contentDescription = "Toggle",
+            tint = if (task.done) colors.textSecondary else colors.primary,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = task.text,
+            style = typo.bodyLarge.copy(
+                color = if (task.done) colors.textSecondary else colors.textPrimary,
+                textDecoration = if (task.done) TextDecoration.LineThrough else null
+            ),
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = if (task.done) "Done" else "Now",
+            style = typo.caption.copy(color = if (task.done) colors.textSecondary else colors.primary)
+        )
+    }
+}

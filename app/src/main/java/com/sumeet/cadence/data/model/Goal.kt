@@ -19,6 +19,8 @@ data class Goal(
     val note: String? = null,
     val active: Boolean = true,
     @SerialName("auto_increment_on_done") val autoIncrementOnDone: Boolean = false,
+    val category: String? = null,
+    @SerialName("target_date") val targetDate: String? = null,
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("updated_at") val updatedAt: String = ""
 )

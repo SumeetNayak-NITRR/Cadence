@@ -55,18 +55,45 @@ class GoalsViewModel @Inject constructor(
 
     private fun buildTree(goals: List<Goal>): List<NorthStarNode> {
         val focuses = goals.filter { it.type == "focus" }.map { FocusNode(it) }
+
         val outcomes = goals.filter { it.type == "outcome" }.map { outcomeGoal ->
+            val childFocuses = focuses.filter { it.goal.parentId == outcomeGoal.id }
+            val computedCurrent = if (childFocuses.isNotEmpty()) {
+                val avgProgress = childFocuses.map { 
+                    val c = it.goal.currentValue ?: 0.0
+                    val t = it.goal.targetValue?.takeIf { tv -> tv > 0 } ?: 1.0
+                    (c / t).coerceIn(0.0, 1.0)
+                }.average()
+                avgProgress * (outcomeGoal.targetValue ?: 100.0)
+            } else {
+                outcomeGoal.currentValue ?: 0.0
+            }
+
             OutcomeNode(
-                goal = outcomeGoal,
-                focuses = focuses.filter { it.goal.parentId == outcomeGoal.id }
+                goal = outcomeGoal.copy(currentValue = computedCurrent),
+                focuses = childFocuses
             )
         }
+
         val northStars = goals.filter { it.type == "northstar" }.map { nsGoal ->
+            val childOutcomes = outcomes.filter { it.goal.parentId == nsGoal.id }
+            val computedCurrent = if (childOutcomes.isNotEmpty()) {
+                val avgProgress = childOutcomes.map {
+                    val c = it.goal.currentValue ?: 0.0
+                    val t = it.goal.targetValue?.takeIf { tv -> tv > 0 } ?: 1.0
+                    (c / t).coerceIn(0.0, 1.0)
+                }.average()
+                avgProgress * (nsGoal.targetValue ?: 100.0)
+            } else {
+                nsGoal.currentValue ?: 0.0
+            }
+
             NorthStarNode(
-                goal = nsGoal,
-                outcomes = outcomes.filter { it.goal.parentId == nsGoal.id }
+                goal = nsGoal.copy(currentValue = computedCurrent),
+                outcomes = childOutcomes
             )
         }
+
         return northStars
     }
 
@@ -98,6 +125,12 @@ class GoalsViewModel @Inject constructor(
             val newValue = (current + incrementAmount).coerceAtMost(target)
             
             repository.updateGoalProgress(goal.id, newValue)
+        }
+    }
+
+    fun deleteGoal(goalId: String) {
+        viewModelScope.launch {
+            repository.markGoalInactive(goalId)
         }
     }
 }

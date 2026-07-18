@@ -27,6 +27,7 @@ import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import com.sumeet.cadence.ui.theme.*
+import com.sumeet.cadence.data.FocusState
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Screen destinations
@@ -57,6 +58,9 @@ sealed class Screen(val route: String) {
     object Timetable : Screen("timetable")   // legacy alias
     object Settings  : Screen("settings")   // legacy alias → Profile
     object AppWhitelist : Screen("appWhitelist")
+    object GoalDetail : Screen("goal_detail/{goalId}") {
+        fun createRoute(goalId: String) = "goal_detail/$goalId"
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -191,7 +195,19 @@ fun MainScaffold() {
                     composable(Screen.Focus.route)    { FocusScreen(navController) }
                     composable(Screen.Profile.route)  { ProfileScreen(navController) }
                     // Legacy / extra screens
-                    composable(Screen.Goals.route)    { GoalsScreen(onBack = { navController.popBackStack() }) }
+                    composable(Screen.Goals.route)    { 
+                        GoalsScreen(
+                            onBack = { navController.popBackStack() },
+                            onGoalClick = { goalId ->
+                                navController.navigate(Screen.GoalDetail.createRoute(goalId))
+                            },
+                            onFocusNow = { goalId ->
+                                FocusState.setLinkedGoalId(goalId)
+                                FocusState.setTimeLeft(25 * 60)
+                                navController.navigate(Screen.Focus.route)
+                            }
+                        ) 
+                    }
                     composable(Screen.Briefing.route) {
                         MorningBriefingScreen(onStartDay = {
                             navController.navigate(Screen.Home.route) {
@@ -200,6 +216,7 @@ fun MainScaffold() {
                         })
                     }
                     composable(Screen.AppWhitelist.route) { AppWhitelistScreen(navController) }
+                    composable(Screen.GoalDetail.route) { GoalDetailScreen(navController) }
                 }
             }
 

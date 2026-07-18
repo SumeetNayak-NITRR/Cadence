@@ -58,6 +58,21 @@ class GoalRepository @Inject constructor(
         }
     }
     
+    suspend fun incrementGoalProgress(goalId: String, incrementValue: Double): Boolean {
+        return try {
+            val now = Instant.now().toString()
+            dao.incrementProgress(goalId, incrementValue, now)
+            bgScope.launch {
+                // Relying on Room as source of truth until next full sync 
+                // or we could fetch and update. 
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error incrementing goal in Room: ${e.message}", e)
+            false
+        }
+    }
+    
     suspend fun markGoalInactive(goalId: String): Boolean {
         return try {
             val now = Instant.now().toString()
@@ -69,6 +84,34 @@ class GoalRepository @Inject constructor(
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error marking goal inactive in Room: ${e.message}", e)
+            false
+        }
+    }
+    
+    suspend fun deleteGoal(goalId: String): Boolean {
+        return try {
+            dao.deleteById(goalId)
+            bgScope.launch {
+                try { db.from("goals").delete { filter { eq("id", goalId) } } }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for deleteGoal: ${e.message}") }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error deleting goal in Room: ${e.message}", e)
+            false
+        }
+    }
+    
+    suspend fun updateGoal(goal: Goal): Boolean {
+        return try {
+            dao.upsert(goal.toEntity())
+            bgScope.launch {
+                try { db.from("goals").update(goal) { filter { eq("id", goal.id) } } }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for updateGoal: ${e.message}") }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating goal in Room: ${e.message}", e)
             false
         }
     }

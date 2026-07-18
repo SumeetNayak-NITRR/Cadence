@@ -2,6 +2,7 @@ package com.sumeet.cadence.ui.screen
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,18 +11,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.*
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumeet.cadence.data.model.Goal
@@ -36,11 +41,14 @@ import com.sumeet.cadence.ui.viewmodel.OutcomeNode
 @Composable
 fun GoalsScreen(
     onBack: () -> Unit,
+    onGoalClick: (String) -> Unit,
+    onFocusNow: (String) -> Unit,
     viewModel: GoalsViewModel = hiltViewModel()
 ) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     
     var showAddDialog by remember { mutableStateOf(false) }
 
@@ -93,19 +101,59 @@ fun GoalsScreen(
                     Text("No North Star goals set. Tap + to begin.", style = typo.bodyLarge.copy(color = colors.textSecondary))
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = Spacing.screen),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xl)
+                val pagerState = rememberPagerState(pageCount = { uiState.northStars.size })
+
+                ScrollableTabRow(
+                    selectedTabIndex = pagerState.currentPage,
+                    containerColor = colors.background,
+                    contentColor = colors.primary,
+                    edgePadding = Spacing.screen,
+                    divider = {},
+                    indicator = { tabPositions ->
+                        if (pagerState.currentPage < tabPositions.size) {
+                            TabRowDefaults.SecondaryIndicator(
+                                Modifier.tabIndicatorOffset(tabPositions[pagerState.currentPage]),
+                                color = colors.primary
+                            )
+                        }
+                    }
                 ) {
-                    items(uiState.northStars, key = { it.goal.id }) { nsNode ->
-                        NorthStarTree(
-                            node = nsNode,
-                            onIncrement = { viewModel.incrementProgress(it) }
+                    uiState.northStars.forEachIndexed { index, ns ->
+                        Tab(
+                            selected = pagerState.currentPage == index,
+                            onClick = { 
+                                scope.launch {
+                                    pagerState.animateScrollToPage(index)
+                                }
+                            },
+                            text = { Text(ns.goal.label, style = typo.labelMedium.copy(fontWeight = FontWeight.Bold)) }
                         )
                     }
-                    item { Spacer(Modifier.height(80.dp)) } // FAB padding
+                }
+                
+                Spacer(Modifier.height(16.dp))
+
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    val nsNode = uiState.northStars[page]
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = Spacing.screen),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xl)
+                    ) {
+                        item {
+                            NorthStarTree(
+                                node = nsNode,
+                                onIncrement = { viewModel.incrementProgress(it) },
+                                onGoalClick = onGoalClick,
+                                onFocusNow = onFocusNow
+                            )
+                        }
+                        item { Spacer(Modifier.height(80.dp)) } // FAB padding
+                    }
                 }
             }
         }
@@ -124,144 +172,152 @@ fun GoalsScreen(
 }
 
 @Composable
-private fun NorthStarTree(node: NorthStarNode, onIncrement: (Goal) -> Unit) {
+private fun NorthStarTree(node: NorthStarNode, onIncrement: (Goal) -> Unit, onGoalClick: (String) -> Unit, onFocusNow: (String) -> Unit) {
+    val waypoints = mutableListOf<GoalWaypoint>()
+    waypoints.add(GoalWaypoint(node.goal, "northstar", node.outcomes.isEmpty()))
+    
+    node.outcomes.forEachIndexed { oIndex, outcomeNode ->
+        val isLastOutcome = oIndex == node.outcomes.lastIndex
+        waypoints.add(GoalWaypoint(outcomeNode.goal, "outcome", isLastOutcome && outcomeNode.focuses.isEmpty()))
+        
+        outcomeNode.focuses.forEachIndexed { fIndex, focusNode ->
+            val isLastFocus = isLastOutcome && fIndex == outcomeNode.focuses.lastIndex
+            waypoints.add(GoalWaypoint(focusNode.goal, "focus", isLastFocus))
+        }
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
-        NorthStarCard(goal = node.goal, onIncrement = { onIncrement(node.goal) })
-        
-        Spacer(Modifier.height(Spacing.md))
-        
-        node.outcomes.forEach { outcomeNode ->
-            Row(modifier = Modifier.fillMaxWidth()) {
-                // Tree connector line
-                Box(
-                    modifier = Modifier
-                        .padding(start = 24.dp, end = 16.dp)
-                        .width(2.dp)
-                        .fillMaxHeight()
-                        .background(LocalAppColors.current.outline.copy(alpha = 0.5f))
-                )
-                
-                Column(modifier = Modifier.weight(1f)) {
-                    OutcomeCard(goal = outcomeNode.goal, onIncrement = { onIncrement(outcomeNode.goal) })
-                    
-                    Spacer(Modifier.height(Spacing.sm))
-                    
-                    outcomeNode.focuses.forEach { focusNode ->
-                        FocusCard(goal = focusNode.goal, onIncrement = { onIncrement(focusNode.goal) })
-                        Spacer(Modifier.height(Spacing.xs))
-                    }
-                    Spacer(Modifier.height(Spacing.sm))
-                }
-            }
+        waypoints.forEachIndexed { index, waypoint ->
+            WaypointRow(
+                waypoint = waypoint,
+                isFirst = index == 0,
+                onIncrement = { onIncrement(waypoint.goal) },
+                onClick = { onGoalClick(waypoint.goal.id) },
+                onFocusNow = { onFocusNow(waypoint.goal.id) }
+            )
         }
     }
 }
 
+data class GoalWaypoint(
+    val goal: Goal,
+    val type: String,
+    val isLast: Boolean
+)
+
 @Composable
-private fun NorthStarCard(goal: Goal, onIncrement: () -> Unit) {
+private fun WaypointRow(
+    waypoint: GoalWaypoint,
+    isFirst: Boolean,
+    onIncrement: () -> Unit,
+    onClick: () -> Unit,
+    onFocusNow: () -> Unit
+) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
-    val progress = calculateProgress(goal)
+    val progress = calculateProgress(waypoint.goal)
     val isDone = progress >= 1f
+    val isStarted = progress > 0f && progress < 1f
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.lg))
-            .background(colors.surfaceHigh)
-            .border(1.dp, colors.primary.copy(alpha = 0.5f), RoundedCornerShape(Radius.lg))
-            .padding(16.dp)
-    ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Star, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("NORTH STAR", style = typo.eyebrow.copy(color = colors.primary))
+    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        // Roadmap Path Graphics
+        Box(
+            modifier = Modifier.width(48.dp).fillMaxHeight(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            // Vertical Line
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val lineThickness = 4.dp.toPx()
+                val topOffset = if (isFirst) size.height / 2 else 0f
+                val bottomOffset = if (waypoint.isLast) size.height / 2 else size.height
+                
+                drawLine(
+                    color = colors.primary.copy(alpha = 0.3f),
+                    start = androidx.compose.ui.geometry.Offset(size.width / 2, topOffset),
+                    end = androidx.compose.ui.geometry.Offset(size.width / 2, bottomOffset),
+                    strokeWidth = lineThickness,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round
+                )
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = goal.label,
-                style = typo.headingMedium.copy(color = colors.textPrimary)
-            )
-            Spacer(Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            
+            // Node Icon with visual momentum glow if started
+            Box(
+                modifier = Modifier
+                    .padding(top = 24.dp)
+                    .size(if (waypoint.type == "northstar") 32.dp else if (waypoint.type == "outcome") 24.dp else 16.dp)
+                    .clip(CircleShape)
+                    .background(if (isDone) colors.success else if (isStarted) colors.primary else colors.surfaceHigh)
+                    .border(2.dp, if (isStarted) colors.primary.copy(alpha = 0.5f) else colors.background, CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                AppProgressBar(progress = progress, color = if (isDone) colors.success else colors.primary, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(16.dp))
-                if (!isDone) {
-                    Text(
-                        text = "+",
-                        style = typo.bodyLarge.copy(color = colors.primary, fontWeight = FontWeight.Bold),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.primary.copy(alpha = 0.1f))
-                            .clickable { onIncrement() }
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                } else {
-                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = colors.success, modifier = Modifier.size(24.dp))
+                if (waypoint.type == "northstar") {
+                    Icon(Icons.Outlined.Star, contentDescription = null, tint = colors.surface, modifier = Modifier.size(16.dp))
+                } else if (waypoint.type == "outcome" && isDone) {
+                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = colors.surface, modifier = Modifier.size(12.dp))
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun OutcomeCard(goal: Goal, onIncrement: () -> Unit) {
-    val colors = LocalAppColors.current
-    val typo = LocalAppTypography.current
-    val progress = calculateProgress(goal)
-
-    AppCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("OUTCOME", style = typo.caption.copy(color = colors.textMuted))
-                Text(goal.label, style = typo.bodyLarge.copy(color = colors.textPrimary, fontWeight = FontWeight.SemiBold))
+        
+        // Waypoint Card
+        Box(modifier = Modifier.weight(1f).padding(vertical = 8.dp).padding(bottom = if (waypoint.type == "northstar") 16.dp else 0.dp)) {
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onClick,
+                cornerRadius = if (waypoint.type == "northstar") Radius.lg else Radius.md
+            ) {
+                Column(modifier = Modifier.padding(if (waypoint.type == "northstar") 16.dp else 12.dp)) {
+                    if (waypoint.type == "northstar") {
+                        Text("NORTH STAR", style = typo.eyebrow.copy(color = colors.primary))
+                        Spacer(Modifier.height(4.dp))
+                    } else if (waypoint.type == "outcome") {
+                        Text("OUTCOME", style = typo.caption.copy(color = colors.textMuted))
+                    }
+                    
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = waypoint.goal.label,
+                            style = if (waypoint.type == "northstar") typo.headingMedium.copy(color = colors.textPrimary) 
+                                    else typo.bodyLarge.copy(color = colors.textPrimary, fontWeight = if (waypoint.type == "outcome") FontWeight.SemiBold else FontWeight.Normal),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("${(progress * 100).toInt()}%", style = typo.monoNumbers.copy(color = colors.textSecondary))
+                    }
+                    
+                    Spacer(Modifier.height(12.dp))
+                    AppProgressBar(progress = progress, color = if (isDone) colors.success else colors.primary)
+                    
+                    if (waypoint.type == "focus" && !isDone) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "🚀 Focus Now",
+                                style = typo.labelMedium.copy(color = colors.surface, fontWeight = FontWeight.Bold),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(Radius.full))
+                                    .background(colors.primary)
+                                    .clickable { onFocusNow() }
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                            )
+                            Text(
+                                text = "+ Log Manually",
+                                style = typo.labelMedium.copy(color = colors.primary),
+                                modifier = Modifier
+                                    .clickable { onIncrement() }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
             }
-            Text("${(progress * 100).toInt()}%", style = typo.monoNumbers.copy(color = colors.textSecondary))
         }
-        Spacer(Modifier.height(8.dp))
-        AppProgressBar(progress = progress, color = colors.primary, modifier = Modifier.padding(horizontal = 12.dp))
-        Spacer(Modifier.height(8.dp))
-        if (progress < 1f) {
-            Text(
-                text = "+ Update",
-                style = typo.labelMedium.copy(color = colors.primary),
-                modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .clickable { onIncrement() }
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-    }
-}
-
-@Composable
-private fun FocusCard(goal: Goal, onIncrement: () -> Unit) {
-    val colors = LocalAppColors.current
-    val typo = LocalAppTypography.current
-    val progress = calculateProgress(goal)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.md))
-            .background(colors.surface)
-            .clickable { onIncrement() }
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Outlined.Flag, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(goal.label, style = typo.bodyMedium.copy(color = colors.textPrimary), modifier = Modifier.weight(1f))
-        Text("${(progress * 100).toInt()}%", style = typo.caption.copy(color = colors.textMuted))
     }
 }
 

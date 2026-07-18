@@ -10,6 +10,13 @@ object FocusState {
     private val _pomoTimeLeft = MutableStateFlow(25 * 60)
     val pomoTimeLeft = _pomoTimeLeft.asStateFlow()
 
+    private val _linkedGoalId = MutableStateFlow<String?>(null)
+    val linkedGoalId = _linkedGoalId.asStateFlow()
+
+    fun setLinkedGoalId(goalId: String?) {
+        _linkedGoalId.value = goalId
+    }
+
     fun setFocusing(running: Boolean) {
         _isFocusing.value = running
     }

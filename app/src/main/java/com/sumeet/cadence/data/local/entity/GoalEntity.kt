@@ -21,6 +21,8 @@ data class GoalEntity(
     val note: String? = null,
     val active: Boolean = true,
     @ColumnInfo(name = "auto_increment_on_done") val autoIncrementOnDone: Boolean = false,
+    val category: String? = null,
+    @ColumnInfo(name = "target_date") val targetDate: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: String = "",
     @ColumnInfo(name = "updated_at") val updatedAt: String = ""
 ) {
@@ -39,6 +41,8 @@ data class GoalEntity(
         note = note,
         active = active,
         autoIncrementOnDone = autoIncrementOnDone,
+        category = category,
+        targetDate = targetDate,
         createdAt = createdAt,
         updatedAt = updatedAt
     )
@@ -59,6 +63,8 @@ fun Goal.toEntity(): GoalEntity = GoalEntity(
     note = note,
     active = active,
     autoIncrementOnDone = autoIncrementOnDone,
+    category = category,
+    targetDate = targetDate,
     createdAt = createdAt,
     updatedAt = updatedAt
 )

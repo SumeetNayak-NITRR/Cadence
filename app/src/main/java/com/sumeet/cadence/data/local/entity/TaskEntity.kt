@@ -14,6 +14,7 @@ data class TaskEntity(
     @ColumnInfo(name = "carried_over") val carriedOver: Boolean = false,
     @ColumnInfo(name = "completed_at") val completedAt: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: String? = null,
+    @ColumnInfo(name = "linked_goal_id") val linkedGoalId: String? = null,
     @ColumnInfo(name = "supabase_id") val supabaseId: String? = null,
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis()
 ) {
@@ -25,6 +26,7 @@ data class TaskEntity(
         carriedOver = carriedOver,
         completedAt = completedAt,
         createdAt   = createdAt,
+        linkedGoalId = linkedGoalId
     )
 }
 
@@ -36,4 +38,5 @@ fun Task.toEntity(targetDateKey: String? = null) = TaskEntity(
     carriedOver = carriedOver,
     completedAt = completedAt,
     createdAt   = createdAt,
+    linkedGoalId = linkedGoalId
 )

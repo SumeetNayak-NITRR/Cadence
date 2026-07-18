@@ -36,6 +36,11 @@ class TaskRepository @Inject constructor(
             todayEntities.map { it.toModel() }
         }
 
+    fun getTasksForGoal(goalId: String): Flow<List<Task>> =
+        dao.getTasksForGoal(goalId).map { entities ->
+            entities.map { it.toModel() }
+        }
+
     /**
      * One-shot: today's tasks PLUS rollover tasks from previous days.
      * Used on app startup to populate the ViewModel.

@@ -8,8 +8,14 @@ import kotlinx.coroutines.flow.Flow
 interface TaskDao {
 
     /** Today's tasks — reactive Flow so UI updates automatically */
-    @Query("SELECT * FROM tasks WHERE date_key = :dateKey ORDER BY done ASC, created_at ASC")
+    @Query("SELECT * FROM tasks WHERE date_key = :dateKey OR carried_over = 1")
     fun getTasksForDate(dateKey: String): Flow<List<TaskEntity>>
+
+    @Query("SELECT * FROM tasks")
+    suspend fun getAllTasksOnce(): List<TaskEntity>
+
+    @Query("SELECT * FROM tasks WHERE linked_goal_id = :goalId ORDER BY created_at ASC")
+    fun getTasksForGoal(goalId: String): Flow<List<TaskEntity>>
 
     /** Today's tasks — one-shot suspend (for ViewModel init) */
     @Query("SELECT * FROM tasks WHERE date_key = :dateKey ORDER BY done ASC, created_at ASC")
