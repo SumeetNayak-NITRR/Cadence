@@ -3,6 +3,7 @@ package com.sumeet.cadence.data
 import android.util.Log
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.serializer.KotlinXSerializer
@@ -34,4 +35,8 @@ object SupabaseClient {
             throw e
         }
     }
+
+    /** Convenience accessor — returns the logged-in user's UUID or null. */
+    fun getCurrentUserId(): String? =
+        try { client.auth.currentSessionOrNull()?.user?.id } catch (_: Exception) { null }
 }

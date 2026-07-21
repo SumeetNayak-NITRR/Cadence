@@ -53,6 +53,12 @@
             </intent-filter>
         </activity>
 
+        <activity 
+            android:name=".ui.screen.FlipClockActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Tracker"
+            android:exported="false" />
+
         <!-- Background monitoring + distraction awareness service -->
         <service
             android:name=".service.RoutineMonitorService"

@@ -130,11 +130,7 @@ class DistractionMonitor(
         }
 
         if (foregroundPackage == null) {
-            withMain { timerManager.hideTimer() }
-            if (currentlyBlockedPackage != null) {
-                withMain { overlayManager.hideOverlay() }
-                currentlyBlockedPackage = null
-            }
+            // Do not hide the overlay or timer if UsageStats briefly returns null during transitions
             return
         }
         val blockLabel = when {
@@ -170,8 +166,9 @@ class DistractionMonitor(
             return
         }
 
-        // Hard Block check: Has this app already exhausted its timer?
-        if (exhaustedPackages.contains(foregroundPackage)) {
+        // Hard Block check: Has this app already exhausted its timer, or is Strict Mode on?
+        val isStrict = appPreferences.strictModeEnabled.value
+        if (isStrict || exhaustedPackages.contains(foregroundPackage)) {
             // If already showing overlay, skip
             if (currentlyBlockedPackage == foregroundPackage) return
 
@@ -183,6 +180,7 @@ class DistractionMonitor(
                 overlayManager.showHardBlockOverlay(
                     appName = appLabel,
                     appIcon = appIcon,
+                    isStrict = isStrict,
                     onCloseApp = {
                         overlayManager.hideOverlay()
                         currentlyBlockedPackage = null

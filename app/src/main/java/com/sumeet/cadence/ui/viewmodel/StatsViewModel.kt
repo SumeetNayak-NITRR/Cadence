@@ -30,9 +30,15 @@ data class AppUsageUiModel(
     val icon: Drawable? = null
 )
 
+data class HeatmapDay(
+    val dateKey: String,
+    val focusMin: Int,
+    val level: Int // 0 to 4 based on intensity
+)
+
 data class StatsUiState(
     val isLoading: Boolean = true,
-    val period: String = "This Week", // Today, This Week, This Month
+    val period: String = "This Week", // This Week, This Month, This Year
     
     // Overview Metrics
     val focusTimeMin: Int = 0,
@@ -50,8 +56,9 @@ data class StatsUiState(
     val distractionsTrend: String? = null,
     val distractionsTrendPositive: Boolean = false,
     
-    // Line Chart Data (7 days: Mon - Sun)
-    val weeklyFocusChartData: List<Float> = List(7) { 0f },
+    // Line Chart Data
+    val focusChartData: List<Float> = emptyList(),
+    val focusChartLabels: List<String> = emptyList(),
     
     // Score
     val focusScore: Int = 0,
@@ -60,9 +67,16 @@ data class StatsUiState(
     val topUsedApps: List<AppUsageUiModel> = emptyList(),
     val totalScreenTimeMin: Int = 0,
     
+    // Advanced Analytics
+    val currentStreak: Int = 0,
+    val longestStreak: Int = 0,
+    val heatmapData: List<HeatmapDay> = emptyList(),
+    val mostProductiveDay: String = "Not enough data",
+    val mostProductiveTime: String = "Not enough data",
+    
     // Phase 3 Details
     val recentFocusSessions: List<ActivityLog> = emptyList(),
-    val weeklyTasksCompletedData: List<Float> = List(7) { 0f },
+    val weeklyTasksCompletedData: List<Float> = emptyList(),
     val categoryDistribution: Map<String, Float> = emptyMap()
 )
 
@@ -78,7 +92,61 @@ class StatsViewModel @Inject constructor(
     val uiState: StateFlow<StatsUiState> = _uiState.asStateFlow()
 
     init {
-        loadStats()
+        viewModelScope.launch {
+            if (routineRepo.getAllActivityLogs().isEmpty()) {
+                seedMockData()
+            }
+            loadStats()
+        }
+    }
+
+    private suspend fun seedMockData() {
+        _uiState.update { it.copy(isLoading = true) }
+        val today = LocalDate.now()
+        val format = DateTimeFormatter.ISO_LOCAL_DATE
+        val random = java.util.Random()
+        
+        for (i in 0..120) {
+            val date = today.minusDays(i.toLong())
+            val dateKey = date.format(format)
+            
+            // Random chance to have activity on this day (e.g. 70%)
+            if (random.nextInt(100) < 70) {
+                // Generate 1 to 4 sessions
+                val numSessions = random.nextInt(4) + 1
+                for (j in 0 until numSessions) {
+                    val duration = listOf(15, 25, 30, 45, 60, 90).random()
+                    val category = listOf("Work", "Study", "Reading", "Exercise", "Deep Work").random()
+                    val hour = (5..22).random()
+                    val completedAt = "${dateKey}T${hour.toString().padStart(2, '0')}:00:00Z"
+                    
+                    val log = ActivityLog(
+                        blockId = "mock_block_$j",
+                        dateKey = dateKey,
+                        status = "done",
+                        userId = "mock_user",
+                        category = category,
+                        durationMin = duration,
+                        completedAt = completedAt
+                    )
+                    routineRepo.logActivity(log)
+                }
+            }
+            
+            // Tasks
+            if (random.nextInt(100) < 60) {
+                val numTasks = random.nextInt(5) + 1
+                for (j in 0 until numTasks) {
+                    taskRepo.addTask(com.sumeet.cadence.data.model.Task(
+                        id = java.util.UUID.randomUUID().toString(),
+                        userId = "mock_user",
+                        text = "Mock Task $j",
+                        dateKey = dateKey,
+                        done = true
+                    ))
+                }
+            }
+        }
     }
 
     fun setPeriod(period: String) {
@@ -92,6 +160,35 @@ class StatsViewModel @Inject constructor(
             
             val today = LocalDate.now()
             val format = DateTimeFormatter.ISO_LOCAL_DATE
+            val period = _uiState.value.period
+            
+            // Determine the range for current and previous period
+            val startDate: LocalDate
+            val prevStartDate: LocalDate
+            val prevEndDate: LocalDate
+            var numDays = 7
+            
+            when (period) {
+                "This Month" -> {
+                    startDate = today.withDayOfMonth(1)
+                    numDays = today.lengthOfMonth()
+                    prevStartDate = startDate.minusMonths(1)
+                    prevEndDate = prevStartDate.plusDays(prevStartDate.lengthOfMonth().toLong() - 1)
+                }
+                "This Year" -> {
+                    startDate = today.withDayOfYear(1)
+                    numDays = today.lengthOfYear()
+                    prevStartDate = startDate.minusYears(1)
+                    prevEndDate = prevStartDate.plusDays(prevStartDate.lengthOfYear().toLong() - 1)
+                }
+                else -> { // This Week (default)
+                    val currentDayOfWeek = today.dayOfWeek.value
+                    startDate = today.minusDays(currentDayOfWeek.toLong() - 1)
+                    numDays = 7
+                    prevStartDate = startDate.minusDays(7)
+                    prevEndDate = prevStartDate.plusDays(6)
+                }
+            }
             
             var totalFocusMin = 0
             var totalBlocks = 0
@@ -103,80 +200,161 @@ class StatsViewModel @Inject constructor(
             var prevTasks = 0
             var prevDistractions = 0
             
-            val chartData = MutableList(7) { 0f }
+            val chartData = mutableListOf<Float>()
+            val chartLabels = mutableListOf<String>()
             
-            // Generate data for the current week (Monday to Sunday)
-            val currentDayOfWeek = today.dayOfWeek.value // 1 = Mon, 7 = Sun
-            val startOfWeek = today.minusDays(currentDayOfWeek.toLong() - 1)
-            val startOfPrevWeek = startOfWeek.minusDays(7)
-            
-            // Current Period (This Week)
-            for (i in 0 until 7) {
-                val day = startOfWeek.plusDays(i.toLong())
-                val dateKey = day.format(format)
-                
-                // Blocks & Focus Time
-                val logs = routineRepo.getTodayActivityLogs(dateKey)
-                val dailyFocusMin = logs.filter { it.status == "done" }.sumOf { it.durationMin ?: 0 }
-                chartData[i] = dailyFocusMin.toFloat() / 60f
-                totalFocusMin += dailyFocusMin
-                totalBlocks += logs.count { it.status == "done" }
-                
-                // Tasks
-                val tasks = taskRepo.getTasksForDate(dateKey)
-                totalTasks += tasks.count { it.done }
-                
-                // Distractions
-                val distractions = distractionRepo.getDistractionsForDate(dateKey)
-                totalDistractions += distractions.size
+            // Current Period
+            // For Month and Year, we can't show every single day on a line chart easily,
+            // but for simplicity we'll just sample or aggregate. To keep it simple, 
+            // if > 31 days (Year), we group by month. If Month, we show days.
+            if (period == "This Year") {
+                val monthlyFocus = FloatArray(12) { 0f }
+                for (i in 0 until numDays) {
+                    val day = startDate.plusDays(i.toLong())
+                    val dateKey = day.format(format)
+                    val logs = routineRepo.getTodayActivityLogs(dateKey)
+                    val dailyFocusMin = logs.filter { it.status == "done" }.sumOf { it.durationMin ?: 0 }
+                    
+                    monthlyFocus[day.monthValue - 1] += dailyFocusMin.toFloat() / 60f
+                    totalFocusMin += dailyFocusMin
+                    totalBlocks += logs.count { it.status == "done" }
+                    totalTasks += taskRepo.getTasksForDate(dateKey).count { it.done }
+                    totalDistractions += distractionRepo.getDistractionsForDate(dateKey).size
+                }
+                chartData.addAll(monthlyFocus.toList())
+                chartLabels.addAll(listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"))
+            } else {
+                for (i in 0 until numDays) {
+                    val day = startDate.plusDays(i.toLong())
+                    val dateKey = day.format(format)
+                    val logs = routineRepo.getTodayActivityLogs(dateKey)
+                    val dailyFocusMin = logs.filter { it.status == "done" }.sumOf { it.durationMin ?: 0 }
+                    
+                    chartData.add(dailyFocusMin.toFloat() / 60f)
+                    if (period == "This Week") {
+                        val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+                        if (i < days.size) chartLabels.add(days[i]) else chartLabels.add("")
+                    } else {
+                        // Month: show every 5th day label
+                        if (i == 0 || (i + 1) % 5 == 0 || i == numDays - 1) chartLabels.add("${i + 1}")
+                        else chartLabels.add("")
+                    }
+                    
+                    totalFocusMin += dailyFocusMin
+                    totalBlocks += logs.count { it.status == "done" }
+                    totalTasks += taskRepo.getTasksForDate(dateKey).count { it.done }
+                    totalDistractions += distractionRepo.getDistractionsForDate(dateKey).size
+                }
             }
             
-            // Previous Period (Last Week) for trends
-            for (i in 0 until 7) {
-                val day = startOfPrevWeek.plusDays(i.toLong())
-                val dateKey = day.format(format)
-                
+            // Previous Period Trends
+            var pDate = prevStartDate
+            while (!pDate.isAfter(prevEndDate)) {
+                val dateKey = pDate.format(format)
                 val logs = routineRepo.getTodayActivityLogs(dateKey)
                 prevFocusMin += logs.filter { it.status == "done" }.sumOf { it.durationMin ?: 0 }
                 prevBlocks += logs.count { it.status == "done" }
-                
-                val tasks = taskRepo.getTasksForDate(dateKey)
-                prevTasks += tasks.count { it.done }
-                
-                val distractions = distractionRepo.getDistractionsForDate(dateKey)
-                prevDistractions += distractions.size
+                prevTasks += taskRepo.getTasksForDate(dateKey).count { it.done }
+                prevDistractions += distractionRepo.getDistractionsForDate(dateKey).size
+                pDate = pDate.plusDays(1)
             }
             
-            // Phase 3 Details Aggregation
-            val recentSessions = mutableListOf<ActivityLog>()
-            val weeklyTasksData = MutableList(7) { 0f }
-            val catTotals = mutableMapOf<String, Int>()
+            // Phase 3 Details & Advanced Analytics
+            val allLogs = routineRepo.getAllActivityLogs().filter { it.status == "done" }
             
-            for (i in 0 until 7) {
-                val day = startOfWeek.plusDays(i.toLong())
-                val dateKey = day.format(format)
-                
-                // Collect all done logs for recent sessions and category distribution
-                val logs = routineRepo.getTodayActivityLogs(dateKey).filter { it.status == "done" }
-                recentSessions.addAll(logs)
-                
-                for (log in logs) {
-                    val cat = log.category ?: "Other"
-                    catTotals[cat] = (catTotals[cat] ?: 0) + (log.durationMin ?: 0)
+            // Heatmap (Last 120 days to fit screen roughly)
+            val heatmapDays = mutableListOf<HeatmapDay>()
+            val heatmapStart = today.minusDays(119)
+            val logsByDate = allLogs.groupBy { it.dateKey }
+            for (i in 0..119) {
+                val d = heatmapStart.plusDays(i.toLong()).format(format)
+                val fMin = logsByDate[d]?.sumOf { it.durationMin ?: 0 } ?: 0
+                val level = when {
+                    fMin == 0 -> 0
+                    fMin < 30 -> 1
+                    fMin < 60 -> 2
+                    fMin < 120 -> 3
+                    else -> 4
                 }
-                
-                // Tasks per day
-                val tasks = taskRepo.getTasksForDate(dateKey)
-                weeklyTasksData[i] = tasks.count { it.done }.toFloat()
+                heatmapDays.add(HeatmapDay(d, fMin, level))
             }
             
-            // Sort recent sessions descending by completedAt or dateKey
-            recentSessions.sortByDescending { it.completedAt ?: it.dateKey }
+            // Streaks
+            var currentStreak = 0
+            var longestStreak = 0
+            var tempStreak = 0
+            val sortedDates = logsByDate.keys.sortedDescending()
             
+            // Current streak counts backwards from today
+            var checkDate = today
+            while (true) {
+                val k = checkDate.format(format)
+                if (logsByDate.containsKey(k)) {
+                    currentStreak++
+                    checkDate = checkDate.minusDays(1)
+                } else if (checkDate == today) {
+                    // It's fine if they haven't done anything *today* yet, check yesterday
+                    checkDate = checkDate.minusDays(1)
+                } else {
+                    break
+                }
+            }
+            
+            // Longest streak
+            var cDate: LocalDate? = null
+            logsByDate.keys.sorted().forEach { dateStr ->
+                val d = LocalDate.parse(dateStr, format)
+                if (cDate == null) {
+                    tempStreak = 1
+                } else {
+                    if (d.minusDays(1) == cDate) {
+                        tempStreak++
+                    } else if (d != cDate) {
+                        tempStreak = 1
+                    }
+                }
+                cDate = d
+                if (tempStreak > longestStreak) longestStreak = tempStreak
+            }
+            
+            // Productivity Insights
+            val dayCounts = allLogs.groupBy { LocalDate.parse(it.dateKey, format).dayOfWeek.name }
+            val bestDay = dayCounts.maxByOrNull { it.value.sumOf { l -> l.durationMin ?: 0 } }?.key ?: "No data"
+            
+            val hourCounts = allLogs.mapNotNull { it.completedAt }
+                .groupBy { 
+                    try {
+                        val h = it.substring(11, 13).toInt()
+                        when (h) {
+                            in 5..11 -> "Morning"
+                            in 12..16 -> "Afternoon"
+                            in 17..20 -> "Evening"
+                            else -> "Night"
+                        }
+                    } catch(e: Exception) { "Unknown" }
+                }
+            val bestTime = hourCounts.maxByOrNull { it.value.size }?.key?.let { if (it != "Unknown") it else "No data" } ?: "No data"
+            
+            // Weekly Tasks (Always just show last 7 days for the Tasks tab)
+            val weeklyTasksData = MutableList(7) { 0f }
+            val weekStart = today.minusDays(today.dayOfWeek.value.toLong() - 1)
+            for (i in 0 until 7) {
+                val day = weekStart.plusDays(i.toLong())
+                weeklyTasksData[i] = taskRepo.getTasksForDate(day.format(format)).count { it.done }.toFloat()
+            }
+            
+            val catTotals = mutableMapOf<String, Int>()
+            val recentSessions = allLogs.filter { it.dateKey >= startDate.format(format) && it.dateKey <= startDate.plusDays(numDays.toLong()-1).format(format) }
+                .sortedByDescending { it.completedAt ?: it.dateKey }
+                .take(20)
+                
+            allLogs.forEach { log ->
+                val cat = log.category ?: "Other"
+                catTotals[cat] = (catTotals[cat] ?: 0) + (log.durationMin ?: 0)
+            }
             val totalCatDuration = catTotals.values.sum().coerceAtLeast(1)
             val catDist = catTotals.mapValues { it.value.toFloat() / totalCatDuration }
             
-            // Calculate a generic focus score based on real data
             val score = minOf(100, (totalFocusMin / 60) * 10 + (totalTasks * 2) - (totalDistractions * 2))
             
             _uiState.update {
@@ -189,30 +367,33 @@ class StatsViewModel @Inject constructor(
                     
                     focusTimeTrend = calculateTrend(totalFocusMin, prevFocusMin),
                     focusTimeTrendPositive = totalFocusMin >= prevFocusMin,
-                    
                     tasksDoneTrend = calculateTrend(totalTasks, prevTasks),
                     tasksDoneTrendPositive = totalTasks >= prevTasks,
-                    
                     blocksDoneTrend = calculateTrend(totalBlocks, prevBlocks),
                     blocksDoneTrendPositive = totalBlocks >= prevBlocks,
-                    
                     distractionsTrend = calculateTrend(totalDistractions, prevDistractions),
                     distractionsTrendPositive = totalDistractions <= prevDistractions,
                     
-                    weeklyFocusChartData = chartData,
-                    focusScore = if (score <= 0) 78 else score, // Default to 78 if no data yet for UI preview
+                    focusChartData = chartData,
+                    focusChartLabels = chartLabels,
+                    focusScore = if (score <= 0) 78 else score,
                     
-                    recentFocusSessions = recentSessions.take(20),
+                    currentStreak = currentStreak,
+                    longestStreak = longestStreak,
+                    heatmapData = heatmapDays,
+                    mostProductiveDay = bestDay.lowercase().replaceFirstChar { c -> c.uppercase() },
+                    mostProductiveTime = bestTime,
+                    
+                    recentFocusSessions = recentSessions,
                     weeklyTasksCompletedData = weeklyTasksData,
                     categoryDistribution = catDist
                 )
             }
 
-            // Fetch Digital Wellbeing Screen Time
             calculateScreenTime()
         }
     }
-    
+
     private fun calculateScreenTime() {
         viewModelScope.launch {
             val usageStatsManager = app.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager

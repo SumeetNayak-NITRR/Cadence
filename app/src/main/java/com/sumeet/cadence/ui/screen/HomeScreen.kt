@@ -18,6 +18,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Flag
@@ -452,6 +454,19 @@ fun CurrentBlockCard(
                         }
                         
                         Row {
+                            // Fullscreen flip clock toggle
+                            val context = LocalContext.current
+                            IconButton(onClick = { 
+                                val intent = android.content.Intent(context, com.sumeet.cadence.ui.screen.FlipClockActivity::class.java)
+                                context.startActivity(intent)
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Fullscreen, 
+                                    contentDescription = "Fullscreen", 
+                                    tint = colors.textPrimary
+                                )
+                            }
+                            
                             if (isPomoRunning) {
                                 IconButton(onClick = onPausePomo) {
                                     Icon(Icons.Outlined.Pause, contentDescription = "Pause", tint = colors.textPrimary)

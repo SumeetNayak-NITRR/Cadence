@@ -20,13 +20,20 @@ import android.content.Intent
 import android.provider.Settings
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.sumeet.cadence.data.sync.SyncState
 import com.sumeet.cadence.ui.component.AppCard
 import com.sumeet.cadence.ui.component.EyebrowSection
 import com.sumeet.cadence.ui.theme.*
 import com.sumeet.cadence.ui.viewmodel.SettingsViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun ProfileScreen(
@@ -41,7 +48,22 @@ fun ProfileScreen(
     val soundEnabled         by viewModel.soundEnabled.collectAsStateWithLifecycle()
     val pomoLength           by viewModel.pomoLength.collectAsStateWithLifecycle()
     val themeMode            by viewModel.themeMode.collectAsStateWithLifecycle()
+    val strictModeEnabled    by viewModel.strictModeEnabled.collectAsStateWithLifecycle()
+    val syncState            by viewModel.syncState.collectAsStateWithLifecycle()
+    val lastSyncedAt         by viewModel.lastSyncedAt.collectAsStateWithLifecycle()
+    val hasUsageStats        by viewModel.hasUsageStatsPermission.collectAsStateWithLifecycle()
+    val hasOverlay           by viewModel.hasOverlayPermission.collectAsStateWithLifecycle()
+    val hasNotification      by viewModel.hasNotificationPermission.collectAsStateWithLifecycle()
     val context              = LocalContext.current
+    val lifecycleOwner       = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.checkPermissions()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(
         modifier = Modifier
@@ -49,6 +71,7 @@ fun ProfileScreen(
             .background(colors.background)
             .verticalScroll(rememberScrollState())
     ) {
+
         Spacer(Modifier.height(52.dp))
 
         // ── Avatar Section ────────────────────────────────────────────────────
@@ -56,6 +79,8 @@ fun ProfileScreen(
             modifier            = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val userName = viewModel.userName ?: "Cadence User"
+            val userEmail = viewModel.userEmail ?: "Your personal rhythm"
             Box(
                 modifier         = Modifier
                     .size(72.dp)
@@ -64,13 +89,13 @@ fun ProfileScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text  = "C",
+                    text  = userName.firstOrNull()?.uppercase() ?: "C",
                     style = typo.headingLarge.copy(color = colors.primary, fontWeight = FontWeight.Bold)
                 )
             }
             Spacer(Modifier.height(Spacing.sm))
-            Text("Cadence", style = typo.headingMedium.copy(color = colors.textPrimary))
-            Text("Your personal rhythm", style = typo.bodyMedium.copy(color = colors.textSecondary))
+            Text(userName, style = typo.headingMedium.copy(color = colors.textPrimary))
+            Text(userEmail, style = typo.bodyMedium.copy(color = colors.textSecondary))
         }
 
         Spacer(Modifier.height(Spacing.xl))
@@ -135,32 +160,93 @@ fun ProfileScreen(
             }
         }
 
-
         Spacer(Modifier.height(Spacing.md))
-
-
 
         // ── Permissions ────────────────────────────────────────────────────────
         EyebrowSection(label = "Permissions")
         AppCard(modifier = Modifier.padding(horizontal = Spacing.screen)) {
-            PermissionStatusRow("Accessibility Service", "Required for distraction detection", colors, typo, onClick = {
-                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            PermissionStatusRow("Usage Access", "Required for distraction detection", colors, typo, granted = hasUsageStats, onClick = {
+                val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
             })
             Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
-            PermissionStatusRow("Display Over Apps", "Required for focus overlay", colors, typo, onClick = {
+            PermissionStatusRow("Display Over Apps", "Required for focus overlay", colors, typo, granted = hasOverlay, onClick = {
                 val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
             })
             Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
-            PermissionStatusRow("Notifications", "Required for block alerts", colors, typo, granted = true, onClick = {
+            PermissionStatusRow("Notifications", "Required for block alerts", colors, typo, granted = hasNotification, onClick = {
                 val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
             })
+        }
+
+        Spacer(Modifier.height(Spacing.md))
+
+        // ── Cloud Sync ────────────────────────────────────────────────────────
+        EyebrowSection(label = "Cloud Sync")
+        AppCard(
+            modifier = Modifier
+                .padding(horizontal = Spacing.screen)
+                .clickable { if (syncState != SyncState.SYNCING) viewModel.triggerSync() }
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = when (syncState) {
+                            SyncState.SYNCING -> "Syncing…"
+                            SyncState.SUCCESS -> "Synced"
+                            SyncState.ERROR   -> "Sync failed — tap to retry"
+                            SyncState.IDLE    -> "Tap to sync now"
+                        },
+                        style = typo.bodyMedium.copy(
+                            color = when (syncState) {
+                                SyncState.ERROR   -> colors.warning
+                                SyncState.SUCCESS -> colors.success
+                                else              -> colors.textPrimary
+                            },
+                            fontWeight = FontWeight.Medium
+                        )
+                    )
+                    if (lastSyncedAt != null && syncState != SyncState.SYNCING) {
+                        val timeStr = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(lastSyncedAt!!))
+                        Text(
+                            text  = "Last synced at $timeStr",
+                            style = typo.caption.copy(color = colors.textMuted)
+                        )
+                    }
+                }
+                if (syncState == SyncState.SYNCING) {
+                    CircularProgressIndicator(
+                        modifier    = Modifier.size(18.dp),
+                        color       = colors.primary,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        Icons.Outlined.Sync,
+                        contentDescription = "Sync",
+                        tint     = if (syncState == SyncState.ERROR) colors.warning else colors.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.signOut() }
+                    .padding(vertical = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Logout, contentDescription = "Sign Out", tint = colors.warning, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.sm))
+                Text("Sign Out", style = typo.bodyMedium.copy(color = colors.warning, fontWeight = FontWeight.Medium))
+            }
         }
 
         Spacer(Modifier.height(Spacing.md))

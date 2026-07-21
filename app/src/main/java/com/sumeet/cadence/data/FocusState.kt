@@ -13,6 +13,13 @@ object FocusState {
     private val _linkedGoalId = MutableStateFlow<String?>(null)
     val linkedGoalId = _linkedGoalId.asStateFlow()
 
+    private val _isFullscreenOpen = MutableStateFlow(false)
+    val isFullscreenOpen = _isFullscreenOpen.asStateFlow()
+
+    fun setFullscreenOpen(open: Boolean) {
+        _isFullscreenOpen.value = open
+    }
+
     fun setLinkedGoalId(goalId: String?) {
         _linkedGoalId.value = goalId
     }

@@ -25,6 +25,9 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) {
     private val _pomoLength = MutableStateFlow(prefs.getFloat("pomo_length", 25f))
     val pomoLength: StateFlow<Float> = _pomoLength.asStateFlow()
 
+    private val _strictModeEnabled = MutableStateFlow(prefs.getBoolean("strict_mode", false))
+    val strictModeEnabled: StateFlow<Boolean> = _strictModeEnabled.asStateFlow()
+
     private val defaultWhitelist = setOf(
         "com.sumeet.cadence",
         "com.android.systemui",
@@ -72,6 +75,11 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) {
     fun setPomoLength(length: Float) {
         prefs.edit().putFloat("pomo_length", length).apply()
         _pomoLength.value = length
+    }
+
+    fun setStrictModeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("strict_mode", enabled).apply()
+        _strictModeEnabled.value = enabled
     }
 
     fun setWhitelistedApps(apps: Set<String>) {

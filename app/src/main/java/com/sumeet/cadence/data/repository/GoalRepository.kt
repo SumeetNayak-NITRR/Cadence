@@ -18,7 +18,8 @@ import javax.inject.Singleton
 
 @Singleton
 class GoalRepository @Inject constructor(
-    private val dao: GoalDao
+    private val dao: GoalDao,
+    private val authRepository: AuthRepository
 ) {
     private val TAG = "GoalRepository"
     private val db get() = SupabaseClient.client
@@ -30,10 +31,12 @@ class GoalRepository @Inject constructor(
         }
         
     suspend fun addGoal(goal: Goal): Boolean {
+        val userId = authRepository.getUserId()
+        val goalWithUser = if (userId != null) goal.copy(userId = userId) else goal
         return try {
-            dao.upsert(goal.toEntity())
+            dao.upsert(goalWithUser.toEntity())
             bgScope.launch {
-                try { db.from("goals").insert(goal) }
+                try { db.from("goals").upsert(goalWithUser) }
                 catch (e: Exception) { Log.w(TAG, "Supabase sync failed for addGoal: ${e.message}") }
             }
             true

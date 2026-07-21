@@ -47,11 +47,12 @@ class RoutineMonitorService : Service() {
     private lateinit var distractionMonitor: DistractionMonitor
 
     private var lastActiveBlockId: String? = null
+    private var isMonitoringStarted = false
 
     override fun onCreate() {
         super.onCreate()
         overlayManager = DistractionOverlayManager(this)
-        timerManager = FloatingTimerManager(this)
+        timerManager = FloatingTimerManager(this, appPreferences)
         distractionMonitor = DistractionMonitor(
             context = this,
             appPreferences = appPreferences,
@@ -71,9 +72,12 @@ class RoutineMonitorService : Service() {
             Log.w("RoutineMonitorService", "Permissions missing. Please grant them in the app.")
         }
 
-        startMonitoringLoop()
-        startPomodoroLoop()
-        distractionMonitor.start()
+        if (!isMonitoringStarted) {
+            isMonitoringStarted = true
+            startMonitoringLoop()
+            startPomodoroLoop()
+            distractionMonitor.start()
+        }
 
         return START_STICKY
     }
@@ -94,9 +98,30 @@ class RoutineMonitorService : Service() {
     }
 
     private fun startPomodoroLoop() {
+        // React instantly to state changes for the widget UI (no 1s polling delay)
+        serviceScope.launch {
+            kotlinx.coroutines.flow.combine(
+                FocusState.isFocusing, 
+                FocusState.isFullscreenOpen
+            ) { running, isFullscreen ->
+                running && !isFullscreen
+            }.collect { shouldShow ->
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    try {
+                        if (shouldShow) timerManager.showPomodoroWidget() 
+                        else timerManager.hidePomodoroWidget()
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+
+        // 1-second interval loop for timer tick and notifications
         serviceScope.launch {
             while (isActive) {
-                if (FocusState.isFocusing.value && FocusState.pomoTimeLeft.value > 0) {
+                val running = FocusState.isFocusing.value
+                val timeLeft = FocusState.pomoTimeLeft.value
+
+                if (running && timeLeft > 0) {
                     FocusState.tick()
                     updateForegroundNotification()
 
@@ -121,12 +146,9 @@ class RoutineMonitorService : Service() {
                                     linkedGoalId = goalId
                                 )
                                 routineRepository.logActivity(log)
-                                
-                                // Increment goal progress (using the 25 minutes = ~0.4 hours increment or custom value)
-                                // Standard Pomodoro gives a small bump, let's just push a 25/60 increment or 0.4
                                 goalRepository.incrementGoalProgress(goalId, 25.0 / 60.0)
                             }
-                            FocusState.setLinkedGoalId(null) // Reset after logging
+                            FocusState.setLinkedGoalId(null)
                         }
 
                         if (appPreferences.soundEnabled.value) {
@@ -145,13 +167,14 @@ class RoutineMonitorService : Service() {
                             } catch (e: Exception) { }
                         }
                     }
-                } else if (!FocusState.isFocusing.value && FocusState.pomoTimeLeft.value != 25 * 60) {
+                } else if (!running && timeLeft != 25 * 60) {
                     updateForegroundNotification()
                 }
                 delay(1000L)
             }
         }
     }
+
 
     private suspend fun checkRoutineTransitions() {
         val blocks = routineRepository.getTodaysBlocks()

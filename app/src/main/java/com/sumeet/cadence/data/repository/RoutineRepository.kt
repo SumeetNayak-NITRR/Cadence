@@ -20,7 +20,8 @@ import javax.inject.Singleton
 @Singleton
 class RoutineRepository @Inject constructor(
     private val dao: RoutineBlockDao,
-    private val logDao: com.sumeet.cadence.data.local.dao.ActivityLogDao
+    private val logDao: com.sumeet.cadence.data.local.dao.ActivityLogDao,
+    private val authRepository: AuthRepository
 ) {
     private val TAG = "RoutineRepository"
     private val db get() = SupabaseClient.client
@@ -30,7 +31,7 @@ class RoutineRepository @Inject constructor(
 
     /** Reactive Flow — UI updates automatically when Room changes */
     fun getTodayBlocksFlow(): Flow<List<RoutineBlock>> {
-        val dayOfWeek = LocalDate.now().dayOfWeek.value % 7 // 0=Sun…6=Sat
+        val dayOfWeek = LocalDate.now().dayOfWeek.value // 1=Mon…7=Sun
         return dao.getBlocksForDay(dayOfWeek).map { entities ->
             entities.map { it.toModel() }
         }
@@ -38,7 +39,7 @@ class RoutineRepository @Inject constructor(
 
     /** One-shot for cases that don't need reactivity */
     suspend fun getTodaysBlocks(): List<RoutineBlock> {
-        val dayOfWeek = LocalDate.now().dayOfWeek.value % 7
+        val dayOfWeek = LocalDate.now().dayOfWeek.value
         return dao.getAllBlocksOnce()
             .filter { dayOfWeek in it.days.split(",").mapNotNull { d -> d.trim().toIntOrNull() } }
             .map { it.toModel() }
@@ -51,11 +52,12 @@ class RoutineRepository @Inject constructor(
     // ─── Write (Room first, Supabase in background) ───────────────────────────
 
     suspend fun addBlock(block: RoutineBlock): Boolean {
+        val userId = authRepository.getUserId()
+        val blockWithUser = if (userId != null) block.copy(userId = userId) else block
         return try {
-            dao.upsert(block.toEntity())
-            // Background Supabase sync
+            dao.upsert(blockWithUser.toEntity())
             bgScope.launch {
-                try { db.from("routine_blocks").upsert(block) }
+                try { db.from("routine_blocks").upsert(blockWithUser) }
                 catch (e: Exception) { Log.w(TAG, "Supabase sync failed for addBlock: ${e.message}") }
             }
             true
@@ -104,6 +106,15 @@ class RoutineRepository @Inject constructor(
         }
     }
 
+    suspend fun getAllActivityLogs(): List<ActivityLog> {
+        return try {
+            logDao.getAllActivityLogsOnce().map { it.toModel() }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error fetching all activity logs: ${e.message}", e)
+            emptyList()
+        }
+    }
+
     fun getLogsForGoal(goalId: String): Flow<List<ActivityLog>> {
         return logDao.getLogsForGoal(goalId).map { list -> list.map { it.toModel() } }
     }
@@ -140,9 +151,10 @@ class RoutineRepository @Inject constructor(
     // ─── Remote Sync (pull Supabase → Room) ──────────────────────────────────
 
     suspend fun syncFromSupabase() {
+        val userId = authRepository.getUserId() ?: return
         try {
             val remoteBlocks = db.from("routine_blocks")
-                .select()
+                .select { filter { eq("user_id", userId) } }
                 .decodeList<RoutineBlock>()
             val entities = remoteBlocks.map { it.toEntity() }
             dao.upsertAll(entities)

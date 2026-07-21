@@ -126,6 +126,7 @@ class DistractionOverlayManager(private val context: Context) {
     fun showHardBlockOverlay(
         appName: String,
         appIcon: Drawable?,
+        isStrict: Boolean = false,
         onCloseApp: () -> Unit
     ) {
         if (overlayView != null) return // Already showing
@@ -148,6 +149,7 @@ class DistractionOverlayManager(private val context: Context) {
                         HardBlockOverlayUI(
                             appName = appName,
                             appIcon = appIcon,
+                            isStrict = isStrict,
                             onCloseApp = {
                                 hideOverlay()
                                 onCloseApp()

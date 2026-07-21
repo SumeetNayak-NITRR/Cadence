@@ -40,13 +40,21 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val allBlocks = uiState.allBlocks.sortedBy { it.startTime }
+    val allBlocksFlow by viewModel.allBlocksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
     
     var blockToEdit by remember { mutableStateOf<RoutineBlock?>(null) }
     var showBlockEditor by remember { mutableStateOf(false) }
+    
+    val today = remember { LocalDate.now() }
+    var selectedDate by remember { mutableStateOf(today) }
+    
+    val filteredBlocks = remember(allBlocksFlow, selectedDate) {
+        val dayVal = selectedDate.dayOfWeek.value
+        allBlocksFlow.filter { dayVal in it.days }.sortedBy { it.startTime }
+    }
     
     Box(
         modifier = Modifier
@@ -79,7 +87,7 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
             }
             
             // Week Strip
-            WeekStrip()
+            WeekStrip(selectedDate = selectedDate, onDateSelected = { selectedDate = it })
             
             Spacer(Modifier.height(Spacing.xxl))
             
@@ -88,9 +96,11 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(bottom = 120.dp)
             ) {
-                items(allBlocks) { block ->
-                    val isCurrent = block.id == uiState.currentBlock?.id
-                    val isPast = uiState.completedBlockIds.contains(block.id)
+                items(filteredBlocks) { block ->
+                    // Only show current/past visual state if the selected day is today
+                    val isToday = selectedDate == today
+                    val isCurrent = isToday && block.id == uiState.currentBlock?.id
+                    val isPast = isToday && uiState.completedBlockIds.contains(block.id)
                     
                     ScheduleBlockRow(
                         block = block,
@@ -128,15 +138,12 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun WeekStrip() {
+private fun WeekStrip(selectedDate: LocalDate, onDateSelected: (LocalDate) -> Unit) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
     
     val today = LocalDate.now()
     val days = (0..6).map { today.plusDays(it.toLong()) }
-    
-    // For now, hardcode the first day as selected
-    var selectedDate by remember { mutableStateOf(today) }
     
     Row(
         modifier = Modifier
@@ -153,7 +160,7 @@ private fun WeekStrip() {
                 modifier = Modifier
                     .clip(RoundedCornerShape(Radius.full))
                     .background(if (isSelected) colors.primary else Color.Transparent)
-                    .clickable { selectedDate = date }
+                    .clickable { onDateSelected(date) }
                     .padding(horizontal = 12.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)

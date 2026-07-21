@@ -55,6 +55,8 @@ class HomeViewModel @Inject constructor(
     // In-memory completed block IDs (fetched from Supabase on init, updated locally)
     private var completedBlockIds: MutableSet<String> = mutableSetOf()
 
+    val allBlocksFlow = routineRepo.getAllBlocksFlow()
+
     init {
         // Observe Room Flow for today's blocks — reactive, no polling
         viewModelScope.launch {

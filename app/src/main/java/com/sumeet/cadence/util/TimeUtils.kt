@@ -5,8 +5,16 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 fun toMinutes(time: String): Int {
-    val parts = time.split(":").map { it.toInt() }
-    return parts[0] * 60 + parts[1]
+    try {
+        val clean = time.replace(Regex("[^0-9:]"), "")
+        val parts = clean.split(":")
+        if (parts.size != 2) return 0
+        val h = parts[0].toIntOrNull() ?: 0
+        val m = parts[1].toIntOrNull() ?: 0
+        return h * 60 + m
+    } catch (e: Exception) {
+        return 0
+    }
 }
 
 fun blockProgress(startTime: String, endTime: String): Float {
@@ -34,8 +42,15 @@ fun todayDateKey(): String =
     LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
 
 fun formatTime(time: String): String {
-    val (h, m) = time.split(":").map { it.toInt() }
-    val ap = if (h >= 12) "PM" else "AM"
-    val h12 = if (h % 12 == 0) 12 else h % 12
-    return "$h12:${m.toString().padStart(2, '0')} $ap"
+    try {
+        val clean = time.replace(Regex("[^0-9:]"), "")
+        val parts = clean.split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        val ap = if (h >= 12) "PM" else "AM"
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return "$h12:${m.toString().padStart(2, '0')} $ap"
+    } catch (e: Exception) {
+        return time
+    }
 }

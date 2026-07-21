@@ -19,7 +19,8 @@ import javax.inject.Singleton
 
 @Singleton
 class TaskRepository @Inject constructor(
-    private val dao: TaskDao
+    private val dao: TaskDao,
+    private val authRepository: AuthRepository
 ) {
     private val TAG = "TaskRepository"
     private val db get() = SupabaseClient.client
@@ -56,10 +57,12 @@ class TaskRepository @Inject constructor(
     // ─── Write (Room first, Supabase in background) ───────────────────────────
 
     suspend fun addTask(task: Task): Boolean {
+        val userId = authRepository.getUserId()
+        val taskWithUser = if (userId != null) task.copy(userId = userId) else task
         return try {
-            dao.upsert(task.toEntity())
+            dao.upsert(taskWithUser.toEntity())
             bgScope.launch {
-                try { db.from("tasks").insert(task) }
+                try { db.from("tasks").upsert(taskWithUser) }
                 catch (e: Exception) { Log.w(TAG, "Supabase sync failed for addTask: ${e.message}") }
             }
             true
@@ -115,10 +118,13 @@ class TaskRepository @Inject constructor(
     // ─── Remote Sync ─────────────────────────────────────────────────────────
 
     suspend fun syncFromSupabase(dateKey: String) {
+        val userId = authRepository.getUserId() ?: return
         try {
-            // Fetch today + recent tasks (last 7 days) for rollover accuracy
             val remoteTasks = db.from("tasks")
-                .select { filter { gte("date_key", sevenDaysAgo()) } }
+                .select { filter {
+                    eq("user_id", userId)
+                    gte("date_key", sevenDaysAgo())
+                }}
                 .decodeList<Task>()
             val entities = remoteTasks.map { it.toEntity() }
             dao.upsertAll(entities)

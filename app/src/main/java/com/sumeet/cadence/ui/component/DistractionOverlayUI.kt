@@ -39,11 +39,17 @@ fun DistractionOverlayUI(
     // Two-stage flow: friction screen → intentionality screen
     var showIntentionalityScreen by remember { mutableStateOf(false) }
 
-    // Subtle background dim
+    // Subtle background dim that consumes touches
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f)),
+            .background(Color.Black.copy(alpha = 0.55f))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = { /* Consume */ },
+                    onTap = { /* Consume */ }
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
         // Floating Card
@@ -270,16 +276,23 @@ private fun IntentionalityScreen(
 fun HardBlockOverlayUI(
     appName: String,
     appIcon: Drawable?,
+    isStrict: Boolean = false,
     onCloseApp: () -> Unit
 ) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
 
-    // Subtle background dim
+    // Subtle background dim that consumes touches
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f)),
+            .background(Color.Black.copy(alpha = 0.55f))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = { /* Consume */ },
+                    onTap = { /* Consume */ }
+                )
+            },
         contentAlignment = Alignment.Center
     ) {
         // Floating Card
@@ -321,7 +334,7 @@ fun HardBlockOverlayUI(
 
                 // Eyebrow label
                 Text(
-                    text = "TIME'S UP",
+                    text = if (isStrict) "STRICT MODE" else "TIME'S UP",
                     style = typo.eyebrow.copy(
                         color = colors.danger,
                         fontSize = 11.sp,
@@ -344,7 +357,8 @@ fun HardBlockOverlayUI(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "You've used all your allotted snooze time for this focus session. Back to work!",
+                    text = if (isStrict) "Strict Mode is enabled. Snoozing is disabled during this focus session. Back to work!" 
+                           else "You've used all your allotted snooze time for this focus session. Back to work!",
                     style = typo.bodyMedium.copy(color = colors.textSecondary),
                     textAlign = TextAlign.Center
                 )
