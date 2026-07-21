@@ -1,5 +1,8 @@
 package com.sumeet.cadence.ui.screen
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -122,6 +125,10 @@ fun GoalDetailScreen(
         ) {
             item {
                 GoalHeader(goal = goal)
+            }
+
+            item {
+                TodayProgressPanel(uiState = uiState)
             }
 
             item {
@@ -351,6 +358,126 @@ fun BadgePill(text: String, color: Color, textColor: Color) {
 }
 
 @Composable
+fun TodayProgressPanel(uiState: com.sumeet.cadence.ui.viewmodel.GoalDetailUiState) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    val goal = uiState.goal ?: return
+
+    val paceColor = when (uiState.paceStatus) {
+        com.sumeet.cadence.ui.viewmodel.PaceStatus.AHEAD    -> androidx.compose.ui.graphics.Color(0xFF4CAF50)
+        com.sumeet.cadence.ui.viewmodel.PaceStatus.ON_TRACK -> androidx.compose.ui.graphics.Color(0xFF4CAF50)
+        com.sumeet.cadence.ui.viewmodel.PaceStatus.BEHIND   -> androidx.compose.ui.graphics.Color(0xFFEF5350)
+        com.sumeet.cadence.ui.viewmodel.PaceStatus.UNKNOWN  -> colors.textMuted
+    }
+    val paceLabel = when (uiState.paceStatus) {
+        com.sumeet.cadence.ui.viewmodel.PaceStatus.AHEAD    -> "Ahead of schedule"
+        com.sumeet.cadence.ui.viewmodel.PaceStatus.ON_TRACK -> "On track"
+        com.sumeet.cadence.ui.viewmodel.PaceStatus.BEHIND   -> "Behind — pick up the pace"
+        com.sumeet.cadence.ui.viewmodel.PaceStatus.UNKNOWN  -> "Log sessions to get insights"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    listOf(colors.primary.copy(alpha = 0.12f), colors.primary.copy(alpha = 0.04f))
+                )
+            )
+            .border(1.dp, colors.primary.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+            .padding(16.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Today's focus
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("TODAY'S PROGRESS", style = typo.caption.copy(color = colors.textMuted))
+                    Spacer(Modifier.height(2.dp))
+                    val todayH = uiState.todayFocusMin / 60
+                    val todayM = uiState.todayFocusMin % 60
+                    val todayText = if (todayH > 0) "${todayH}h ${todayM}m" else "${todayM}m"
+                    val needed = uiState.dailyTargetMin
+                    Text(
+                        text = if (uiState.todayFocusMin == 0) "Nothing logged yet today"
+                               else "$todayText focused",
+                        style = typo.headingMedium.copy(color = colors.textPrimary)
+                    )
+                    if (needed > 0) {
+                        val neededH = needed / 60
+                        val neededM = needed % 60
+                        val neededStr = if (neededH > 0) "${neededH}h ${neededM}m" else "${neededM}m"
+                        Text(
+                            text = "Goal: $neededStr/day to hit target",
+                            style = typo.caption.copy(color = colors.textSecondary)
+                        )
+                    }
+                }
+                // ETA badge
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surface)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("ETA", style = typo.caption.copy(color = colors.textMuted))
+                        Text(uiState.etaString, style = typo.labelLarge.copy(color = colors.primary, fontWeight = FontWeight.Bold))
+                    }
+                }
+            }
+
+            // Today's mini progress bar
+            if (uiState.dailyTargetMin > 0) {
+                val todayFraction = (uiState.todayFocusMin.toFloat() / uiState.dailyTargetMin).coerceIn(0f, 1f)
+                var played by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { played = true }
+                val animFrac by animateFloatAsState(
+                    targetValue = if (played) todayFraction else 0f,
+                    animationSpec = tween(900, easing = FastOutSlowInEasing),
+                    label = "todayBar"
+                )
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Today", style = typo.caption.copy(color = colors.textMuted))
+                        Text("${(todayFraction * 100).toInt()}% of daily target",
+                            style = typo.caption.copy(color = colors.textMuted))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.outline.copy(alpha = 0.2f))
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(animFrac).height(6.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.primary)
+                        )
+                    }
+                }
+            }
+
+            // Pace status pill
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier.size(8.dp).clip(CircleShape)
+                        .background(paceColor)
+                )
+                Text(paceLabel, style = typo.caption.copy(color = paceColor, fontWeight = FontWeight.SemiBold))
+            }
+        }
+    }
+}
+
+@Composable
 fun GoalStatsGrid(uiState: com.sumeet.cadence.ui.viewmodel.GoalDetailUiState) {
     val goal = uiState.goal ?: return
     
@@ -391,13 +518,13 @@ fun GoalStatsGrid(uiState: com.sumeet.cadence.ui.viewmodel.GoalDetailUiState) {
             bottomText = ""
         )
         
-        // Progress
+        // ETA from ViewModel
         StatCard(
             modifier = Modifier.weight(1f),
-            title = goal.unit?.uppercase() ?: "PROGRESS",
-            value = "${goal.currentValue?.roundToInt()}/${goal.targetValue?.roundToInt()}",
+            title = uiState.goal?.unit?.uppercase() ?: "PROGRESS",
+            value = "${uiState.goal?.currentValue?.roundToInt()}/${uiState.goal?.targetValue?.roundToInt()}",
             subtitle = "Target",
-            bottomText = "Est. Oct 2026"
+            bottomText = "ETA ${uiState.etaString}"
         )
     }
 }

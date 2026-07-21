@@ -34,7 +34,10 @@ data class HomeUiState(
     val blocksTotal: Int = 0,
     val activeGoals: List<Goal> = emptyList(),
     val streak: Int = 0,
-    val dateKey: String = todayDateKey()
+    val dateKey: String = todayDateKey(),
+    val dailyBriefInsight: String = "",       // JARVIS: the most actionable goal insight for today
+    val dailyBriefGoalName: String = "",      // Which goal the brief is about
+    val dailyBriefIsPositive: Boolean = true  // green vs orange tone
 )
 
 @HiltViewModel
@@ -72,10 +75,11 @@ class HomeViewModel @Inject constructor(
         // Load completed block IDs from remote
         loadCompletedBlocks()
         
-        // Load active goals
+        // Load active goals + compute daily brief
         viewModelScope.launch {
             goalRepo.getActiveGoalsFlow().collect { goals ->
                 _uiState.update { it.copy(activeGoals = goals) }
+                computeDailyBrief(goals)
             }
         }
 
@@ -153,6 +157,69 @@ class HomeViewModel @Inject constructor(
                 completedBlockIds = completedBlockIds.toSet(),
                 blocksDone = completedBlockIds.size
             ) 
+        }
+    }
+
+    private fun computeDailyBrief(goals: List<Goal>) {
+        viewModelScope.launch {
+            if (goals.isEmpty()) return@launch
+            val today = todayDateKey()
+            val todayLogs = routineRepo.getTodayActivityLogs(today)
+            val todayMinByCategory = todayLogs
+                .filter { it.status == "done" }
+                .groupBy { it.category?.lowercase() ?: "" }
+                .mapValues { it.value.sumOf { l -> l.durationMin ?: 0 } }
+
+            // Find the goal with the biggest gap vs. expected daily progress
+            var worstGoal: Goal? = null
+            var worstGapMin = Int.MIN_VALUE
+            var bestGoal: Goal? = null
+            var bestProgressMin = 0
+
+            goals.filter { it.active }.forEach { goal ->
+                val cat = goal.category?.lowercase() ?: return@forEach
+                val loggedMin = todayMinByCategory[cat] ?: 0
+
+                // Estimate daily target: if targetValue in hours and targetDate set
+                val dailyTargetMin = if (goal.targetDate != null && goal.targetValue != null) {
+                    try {
+                        val targetDate = java.time.LocalDate.parse(goal.targetDate)
+                        val today2 = java.time.LocalDate.now()
+                        val daysLeft = java.time.temporal.ChronoUnit.DAYS.between(today2, targetDate).coerceAtLeast(1)
+                        val remaining = ((goal.targetValue - (goal.currentValue ?: 0.0)).coerceAtLeast(0.0) * 60).toInt()
+                        (remaining / daysLeft).toInt()
+                    } catch (e: Exception) { 30 }
+                } else 30 // default 30 min/day
+
+                val gap = dailyTargetMin - loggedMin
+                if (gap > worstGapMin) {
+                    worstGapMin = gap
+                    worstGoal = goal
+                }
+                if (loggedMin > bestProgressMin) {
+                    bestProgressMin = loggedMin
+                    bestGoal = goal
+                }
+            }
+
+            val (insight, goalName, positive) = when {
+                worstGoal != null && worstGapMin > 0 -> {
+                    val gapH = worstGapMin / 60
+                    val gapM = worstGapMin % 60
+                    val gapStr = if (gapH > 0) "${gapH}h ${gapM}m" else "${gapM}m"
+                    Triple("You're $gapStr behind today", worstGoal!!.label, false)
+                }
+                bestGoal != null && bestProgressMin > 0 -> {
+                    val bH = bestProgressMin / 60
+                    val bM = bestProgressMin % 60
+                    val bStr = if (bH > 0) "${bH}h ${bM}m" else "${bM}m"
+                    Triple("$bStr logged \u2014 great momentum!", bestGoal!!.label, true)
+                }
+                goals.isNotEmpty() -> Triple("No focus sessions logged yet today", goals.first().label, false)
+                else -> Triple("", "", true)
+            }
+
+            _uiState.update { it.copy(dailyBriefInsight = insight, dailyBriefGoalName = goalName, dailyBriefIsPositive = positive) }
         }
     }
 

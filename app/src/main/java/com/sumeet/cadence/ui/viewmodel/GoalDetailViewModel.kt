@@ -33,8 +33,15 @@ data class GoalDetailUiState(
     val milestonesCompleted: Int = 0,
     val milestonesTotal: Int = 0,
     val weeklyHistory: List<WeeklyStats> = emptyList(),
-    val distractionCostHours: Double = 0.0
+    val distractionCostHours: Double = 0.0,
+    // JARVIS Intelligence
+    val todayFocusMin: Int = 0,       // minutes logged toward this goal today
+    val dailyTargetMin: Int = 0,      // how many min/day are needed to hit target on time
+    val etaString: String = "—",      // human-readable ETA e.g. "~23 days" or "On track"
+    val paceStatus: PaceStatus = PaceStatus.UNKNOWN
 )
+
+enum class PaceStatus { ON_TRACK, BEHIND, AHEAD, UNKNOWN }
 
 data class WeeklyStats(
     val weekLabel: String,
@@ -88,32 +95,41 @@ class GoalDetailViewModel @Inject constructor(
 
     private suspend fun calculateMetrics(goal: Goal) {
         val logs = routineRepo.getLogsForGoal(goal.id).firstOrNull() ?: emptyList()
-        
-        var totalHours = 0.0
-        logs.forEach { totalHours += (it.durationMin ?: 0) / 60.0 }
+        // Also pick up logs matched by category (auto-sync path)
+        val categoryLogs = if (!goal.category.isNullOrBlank()) {
+            routineRepo.getAllActivityLogs()
+                .filter { it.status == "done" && it.category.equals(goal.category, ignoreCase = true) }
+        } else emptyList()
+        val allLogs = (logs + categoryLogs).distinctBy { it.blockId + it.dateKey }
 
         val today = LocalDate.now()
+        val todayKey = today.toString()
         val startOfWeek = today.with(DayOfWeek.MONDAY)
         val startOfLastWeek = startOfWeek.minusWeeks(1)
         val endOfLastWeek = startOfWeek.minusDays(1)
 
+        var totalHours = 0.0
         var hoursThisWeek = 0.0
         var hoursLastWeek = 0.0
+        var todayFocusMin = 0
         val daysWithBlocksThisWeek = mutableSetOf<String>()
-
-        val formatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME
-        
         val weeklyDataMap = mutableMapOf<Int, Double>()
-        // Initialize last 8 weeks
-        for (i in 0..7) {
-            weeklyDataMap[i] = 0.0
-        }
+        for (i in 0..7) weeklyDataMap[i] = 0.0
 
-        logs.forEach { log ->
+        // Daily focus map for velocity: dateKey -> minutes
+        val dailyMinMap = mutableMapOf<String, Int>()
+
+        allLogs.forEach { log ->
+            val logHours = (log.durationMin ?: 0) / 60.0
+            totalHours += logHours
+            dailyMinMap[log.dateKey] = (dailyMinMap[log.dateKey] ?: 0) + (log.durationMin ?: 0)
+
+            if (log.dateKey == todayKey) todayFocusMin += (log.durationMin ?: 0)
+
             try {
+                val formatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME
                 val completedAt = LocalDateTime.parse(log.completedAt, formatter)
                 val logDate = completedAt.toLocalDate()
-                val logHours = (log.durationMin ?: 0) / 60.0
 
                 if (!logDate.isBefore(startOfWeek)) {
                     hoursThisWeek += logHours
@@ -122,32 +138,88 @@ class GoalDetailViewModel @Inject constructor(
                     hoursLastWeek += logHours
                 }
 
-                // Calculate week offset
                 val weeksAgo = ChronoUnit.WEEKS.between(startOfWeek, logDate.with(DayOfWeek.MONDAY)).toInt()
                 val offset = -weeksAgo
-                if (offset in 0..7) {
-                    weeklyDataMap[offset] = (weeklyDataMap[offset] ?: 0.0) + logHours
-                }
-            } catch (e: Exception) {
-                // Ignore parse errors for old data format
+                if (offset in 0..7) weeklyDataMap[offset] = (weeklyDataMap[offset] ?: 0.0) + logHours
+            } catch (e: Exception) { /* ignore old format */ }
+        }
+
+        // Auto-sync progress to goal based on category logs if goal uses time-based tracking
+        val totalCategoryMin = dailyMinMap.values.sum()
+        if (!goal.category.isNullOrBlank() && goal.valueType == null || goal.valueType == "time") {
+            val totalCategoryHours = totalCategoryMin / 60.0
+            val target = goal.targetValue ?: 100.0
+            if (totalCategoryHours > (goal.currentValue ?: 0.0)) {
+                val updated = goal.copy(currentValue = totalCategoryHours.coerceAtMost(target))
+                goalRepo.updateGoal(updated)
             }
         }
+
+        // Velocity: avg daily minutes over last 14 active days
+        val recentDays = (0..13).map { today.minusDays(it.toLong()).toString() }
+        val activeDays = recentDays.count { dailyMinMap.containsKey(it) }
+        val avgDailyMin = if (activeDays > 0) dailyMinMap.values.sum().toDouble() / activeDays else 0.0
+
+        // ETA calculation
+        val etaString: String
+        val paceStatus: PaceStatus
+        val targetValue = goal.targetValue ?: 100.0
+        val currentValue = goal.currentValue ?: 0.0
+        val remaining = (targetValue - currentValue).coerceAtLeast(0.0)
+
+        if (avgDailyMin <= 0.0 || remaining <= 0.0) {
+            etaString = if (remaining <= 0.0) "Complete ✅" else "Start logging to get ETA"
+            paceStatus = if (remaining <= 0.0) PaceStatus.ON_TRACK else PaceStatus.UNKNOWN
+        } else {
+            // remaining is in the same unit as currentValue/targetValue
+            // if time-based (hours): remaining / (avgDailyMin / 60)
+            val remainingInDays = if (goal.valueType == "time" || goal.valueType == null) {
+                val avgDailyHours = avgDailyMin / 60.0
+                if (avgDailyHours > 0) remaining / avgDailyHours else Double.MAX_VALUE
+            } else {
+                remaining / avgDailyMin // generic units per day
+            }
+
+            etaString = when {
+                remainingInDays < 1  -> "Today!"
+                remainingInDays < 7  -> "~${remainingInDays.toInt()} days"
+                remainingInDays < 30 -> "~${(remainingInDays / 7).toInt()} weeks"
+                remainingInDays < 365 -> "~${(remainingInDays / 30).toInt()} months"
+                else -> "> 1 year"
+            }
+
+            // Compare against target date if set
+            paceStatus = if (goal.targetDate != null) {
+                try {
+                    val targetDate = LocalDate.parse(goal.targetDate)
+                    val daysUntilTarget = ChronoUnit.DAYS.between(today, targetDate).toDouble()
+                    when {
+                        remainingInDays <= daysUntilTarget * 0.9 -> PaceStatus.AHEAD
+                        remainingInDays <= daysUntilTarget * 1.1 -> PaceStatus.ON_TRACK
+                        else -> PaceStatus.BEHIND
+                    }
+                } catch (e: Exception) { PaceStatus.ON_TRACK }
+            } else PaceStatus.ON_TRACK
+        }
+
+        // Daily target: how many min/day needed to finish by target date
+        val dailyTargetMin = if (goal.targetDate != null && remaining > 0.0) {
+            try {
+                val targetDate = LocalDate.parse(goal.targetDate)
+                val daysLeft = ChronoUnit.DAYS.between(today, targetDate).coerceAtLeast(1)
+                val remainingMin = if (goal.valueType == "time" || goal.valueType == null)
+                    (remaining * 60).toInt() else remaining.toInt()
+                (remainingMin / daysLeft).toInt()
+            } catch (e: Exception) { 0 }
+        } else 0
+
+        val consistency = if (daysWithBlocksThisWeek.isNotEmpty()) (daysWithBlocksThisWeek.size / 7.0) * 100.0 else 0.0
 
         val weeklyHistory = (7 downTo 0).map { offset ->
             val date = startOfWeek.minusWeeks(offset.toLong())
             val weekNum = date.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
-            WeeklyStats(
-                weekLabel = "W$weekNum",
-                hours = weeklyDataMap[offset] ?: 0.0
-            )
+            WeeklyStats(weekLabel = "W$weekNum", hours = weeklyDataMap[offset] ?: 0.0)
         }
-
-        val consistency = if (daysWithBlocksThisWeek.isNotEmpty()) (daysWithBlocksThisWeek.size / 7.0) * 100.0 else 0.0
-
-        // For distraction cost, ideally we'd fetch AppUsageSession for these dates
-        // For now, we will simulate a query by just making it 0 until we wire up AppUsage properly
-        // Or we could fetch all app usage and intersect.
-        val distractionCostHours = calculateDistractionCost(logs)
 
         _uiState.update {
             it.copy(
@@ -158,15 +230,17 @@ class GoalDetailViewModel @Inject constructor(
                 consistency = consistency,
                 consistencyBlocks = daysWithBlocksThisWeek.size,
                 weeklyHistory = weeklyHistory,
-                distractionCostHours = distractionCostHours
+                distractionCostHours = 0.0,
+                todayFocusMin = todayFocusMin,
+                dailyTargetMin = dailyTargetMin,
+                etaString = etaString,
+                paceStatus = paceStatus
             )
         }
     }
 
     private suspend fun calculateDistractionCost(logs: List<com.sumeet.cadence.data.model.ActivityLog>): Double {
-        // Here you would fetch from AppUsageDao and check overlaps
-        // This is a placeholder for the actual calculation which we'll add next
-        return 0.0 
+        return 0.0
     }
     
     fun addTask(text: String) {

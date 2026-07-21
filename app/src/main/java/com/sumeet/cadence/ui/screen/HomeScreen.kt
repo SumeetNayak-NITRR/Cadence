@@ -130,6 +130,19 @@ fun HomeScreen(
                 }
             }
 
+            // ─ JARVIS Daily Brief Card
+            if (uiState.dailyBriefInsight.isNotBlank()) {
+                item {
+                    DailyBriefCard(
+                        goalName = uiState.dailyBriefGoalName,
+                        insight = uiState.dailyBriefInsight,
+                        isPositive = uiState.dailyBriefIsPositive,
+                        modifier = Modifier.padding(horizontal = Spacing.screen)
+                    )
+                    Spacer(Modifier.height(Spacing.lg))
+                }
+            }
+
             // ─ Current Block Card
             item {
                 CurrentBlockCard(
@@ -898,5 +911,73 @@ fun MicroJournalSheetContent(
             }
         }
         Spacer(Modifier.height(Spacing.xxl))
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// JARVIS Daily Brief Card
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun DailyBriefCard(
+    goalName: String,
+    insight: String,
+    isPositive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+
+    val accentColor = if (isPositive) Color(0xFF4CAF50) else Color(0xFFFF8C42)
+    val bgColor = accentColor.copy(alpha = 0.08f)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(bgColor)
+            .border(1.dp, accentColor.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Accent left bar
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accentColor)
+            )
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (isPositive) "✦ JARVIS" else "⚡ JARVIS",
+                        style = typo.caption.copy(
+                            color = accentColor,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        )
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = goalName,
+                    style = typo.labelMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1
+                )
+                Text(
+                    text = insight,
+                    style = typo.caption.copy(color = colors.textSecondary),
+                    maxLines = 2
+                )
+            }
+        }
     }
 }
