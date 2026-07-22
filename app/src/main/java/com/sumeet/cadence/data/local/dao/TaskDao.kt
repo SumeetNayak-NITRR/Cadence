@@ -7,9 +7,13 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface TaskDao {
 
-    /** Today's tasks — reactive Flow so UI updates automatically */
-    @Query("SELECT * FROM tasks WHERE date_key = :dateKey OR carried_over = 1")
+    /** Active tasks — reactive Flow so UI updates automatically. 
+        Returns all incomplete tasks, plus tasks completed exactly on this date */
+    @Query("SELECT * FROM tasks WHERE done = 0 OR completed_at = :dateKey OR (done = 1 AND completed_at IS NULL AND date_key = :dateKey)")
     fun getTasksForDate(dateKey: String): Flow<List<TaskEntity>>
+
+    @Query("SELECT * FROM tasks")
+    fun getAllTasksFlow(): Flow<List<TaskEntity>>
 
     @Query("SELECT * FROM tasks")
     suspend fun getAllTasksOnce(): List<TaskEntity>
@@ -18,15 +22,10 @@ interface TaskDao {
     fun getTasksForGoal(goalId: String): Flow<List<TaskEntity>>
 
     /** Today's tasks — one-shot suspend (for ViewModel init) */
-    @Query("SELECT * FROM tasks WHERE date_key = :dateKey ORDER BY done ASC, created_at ASC")
+    @Query("SELECT * FROM tasks WHERE done = 0 OR completed_at = :dateKey OR (done = 1 AND completed_at IS NULL AND date_key = :dateKey) ORDER BY done ASC, created_at ASC")
     suspend fun getTasksForDateOnce(dateKey: String): List<TaskEntity>
 
-    /**
-     * Rollover: incomplete tasks from ALL previous days.
-     * These bubble up into today's list automatically.
-     */
-    @Query("SELECT * FROM tasks WHERE done = 0 AND date_key < :dateKey ORDER BY date_key DESC, created_at ASC")
-    suspend fun getIncompleteTasksBefore(dateKey: String): List<TaskEntity>
+
 
     @Upsert
     suspend fun upsert(task: TaskEntity)
@@ -36,6 +35,9 @@ interface TaskDao {
 
     @Query("UPDATE tasks SET done = :done, completed_at = :completedAt, updated_at = :now WHERE id = :id")
     suspend fun setDone(id: String, done: Boolean, completedAt: String?, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE tasks SET status = :status, done = :done, updated_at = :now WHERE id = :id")
+    suspend fun setStatus(id: String, status: String, done: Boolean, now: Long = System.currentTimeMillis())
 
     @Query("UPDATE tasks SET text = :text, updated_at = :now WHERE id = :id")
     suspend fun updateText(id: String, text: String, now: Long = System.currentTimeMillis())

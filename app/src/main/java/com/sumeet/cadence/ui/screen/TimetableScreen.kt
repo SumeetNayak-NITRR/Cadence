@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -41,6 +42,7 @@ import java.time.format.DateTimeFormatter
 fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val allBlocksFlow by viewModel.allBlocksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
     
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
@@ -102,26 +104,61 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
             
             Spacer(Modifier.height(Spacing.xxl))
             
+            val listState = rememberLazyListState()
+            
+            // Auto-scroll to current block if it's today
+            LaunchedEffect(filteredBlocks, selectedDate, uiState.currentBlock) {
+                if (selectedDate == today && uiState.currentBlock != null) {
+                    val currentIndex = filteredBlocks.indexOfFirst { it.id == uiState.currentBlock?.id }
+                    if (currentIndex != -1) {
+                        listState.animateScrollToItem(currentIndex)
+                    }
+                }
+            }
+
             // Timetable list
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(bottom = 120.dp)
             ) {
-                items(filteredBlocks) { block ->
-                    // Only show current/past visual state if the selected day is today
-                    val isToday = selectedDate == today
-                    val isCurrent = isToday && block.id == uiState.currentBlock?.id
-                    val isPast = isToday && uiState.completedBlockIds.contains(block.id)
-                    
-                    ScheduleBlockRow(
-                        block = block,
-                        isCurrent = isCurrent,
-                        isPast = isPast,
-                        onClick = { 
-                            blockToEdit = block 
-                            showBlockEditor = true
+                if (filteredBlocks.isEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier.fillParentMaxWidth().padding(top = 80.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text("🌴", fontSize = 48.sp)
+                            Spacer(Modifier.height(Spacing.lg))
+                            Text(
+                                "Free day ahead.",
+                                style = typo.headingMedium.copy(color = colors.textPrimary)
+                            )
+                            Spacer(Modifier.height(Spacing.xs))
+                            Text(
+                                "Enjoy your rest or jump into spontaneous goals.",
+                                style = typo.bodyMedium.copy(color = colors.textSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                                modifier = Modifier.padding(horizontal = Spacing.lg)
+                            )
                         }
-                    )
+                    }
+                } else {
+                    items(filteredBlocks) { block ->
+                        // Only show current/past visual state if the selected day is today
+                        val isToday = selectedDate == today
+                        val isCurrent = isToday && block.id == uiState.currentBlock?.id
+                        val isPast = isToday && uiState.completedBlockIds.contains(block.id)
+                        
+                        ScheduleBlockRow(
+                            block = block,
+                            isCurrent = isCurrent,
+                            isPast = isPast,
+                            onClick = { 
+                                blockToEdit = block 
+                                showBlockEditor = true
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -129,6 +166,7 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
         // Edit/Delete Dialog
         if (showBlockEditor) {
             RoutineBlockEditorSheet(
+                categories = categories,
                 initialBlock = blockToEdit,
                 onDismiss = { showBlockEditor = false },
                 onSave = { newBlock ->
@@ -196,6 +234,7 @@ private fun WeekStrip(selectedDate: LocalDate, onDateSelected: (LocalDate) -> Un
 private fun ScheduleBlockRow(block: RoutineBlock, isCurrent: Boolean, isPast: Boolean, onClick: () -> Unit) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
+    val isNeum = LocalIsNeumorphic.current
     val catColor = categoryColor(block.category)
     
     val opacity = if (isPast && !isCurrent) 0.5f else 1f
@@ -203,9 +242,8 @@ private fun ScheduleBlockRow(block: RoutineBlock, isCurrent: Boolean, isPast: Bo
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.screen, vertical = Spacing.sm)
-            // Apply opacity if past
-            .drawBehind { /* custom alpha applies to children usually, but we'll handle colors */ },
+            .padding(horizontal = Spacing.screen)
+            .height(IntrinsicSize.Min),
         verticalAlignment = Alignment.Top
     ) {
         // Time Column
@@ -227,20 +265,56 @@ private fun ScheduleBlockRow(block: RoutineBlock, isCurrent: Boolean, isPast: Bo
             )
         }
         
+        // Timeline Node
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(32.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            // Vertical Line
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(colors.outline.copy(alpha = 0.5f))
+            )
+            // Node Dot
+            Box(
+                modifier = Modifier
+                    .padding(top = 22.dp) // align with text visually
+                    .size(if (isCurrent) 14.dp else 10.dp)
+                    .clip(RoundedCornerShape(Radius.full))
+                    .background(if (isCurrent) colors.primary else if (isPast) colors.outline else colors.textMuted)
+                    .then(
+                        if (isCurrent) Modifier.border(4.dp, colors.primary.copy(alpha = 0.3f), RoundedCornerShape(Radius.full))
+                        else Modifier
+                    )
+            )
+        }
+
         // Block Card
         AppCard(
-            modifier = Modifier.weight(1f).then(
-                if (isCurrent) Modifier.border(2.dp, colors.primary, RoundedCornerShape(Radius.lg))
-                else Modifier
-            ).clickable { onClick() },
+            modifier = Modifier
+                .weight(1f)
+                .padding(bottom = Spacing.md)
+                .then(
+                    if (isCurrent && !isNeum) Modifier.border(2.dp, colors.primary, RoundedCornerShape(Radius.lg))
+                    else if (isCurrent && isNeum) Modifier.border(1.dp, colors.primary.copy(alpha = 0.5f), RoundedCornerShape(Radius.lg))
+                    else Modifier
+                )
+                .clickable { onClick() },
             cornerRadius = Radius.lg
         ) {
-            Row(modifier = Modifier.fillMaxWidth().padding(start = Spacing.md)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 // Left border accent
                 Box(
                     modifier = Modifier
                         .width(4.dp)
-                        .height(48.dp)
+                        .height(32.dp)
                         .clip(RoundedCornerShape(Radius.full))
                         .background(catColor.copy(alpha = opacity))
                 )

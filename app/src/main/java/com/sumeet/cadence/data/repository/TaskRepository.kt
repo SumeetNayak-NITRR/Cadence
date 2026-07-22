@@ -42,16 +42,17 @@ class TaskRepository @Inject constructor(
             entities.map { it.toModel() }
         }
 
+    fun getAllTasksFlow(): Flow<List<Task>> =
+        dao.getAllTasksFlow().map { entities ->
+            entities.map { it.toModel() }
+        }
+
     /**
      * One-shot: today's tasks PLUS rollover tasks from previous days.
      * Used on app startup to populate the ViewModel.
      */
     suspend fun getTasksForDate(dateKey: String): List<Task> {
-        val todayTasks    = dao.getTasksForDateOnce(dateKey).map { it.toModel() }
-        val rolloverTasks = dao.getIncompleteTasksBefore(dateKey).map {
-            it.toModel().copy(carriedOver = true)
-        }
-        return (rolloverTasks + todayTasks).distinctBy { it.id }
+        return dao.getTasksForDateOnce(dateKey).map { it.toModel() }
     }
 
     // ─── Write (Room first, Supabase in background) ───────────────────────────
@@ -76,13 +77,50 @@ class TaskRepository @Inject constructor(
         return try {
             val completedAt = if (done) LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE) else null
             dao.setDone(taskId, done, completedAt)
+            val newStatus = if (done) "done" else "todo"
+            dao.setStatus(taskId, newStatus, done)
             bgScope.launch {
-                try { db.from("tasks").update({ set("done", done) }) { filter { eq("id", taskId) } } }
+                try { db.from("tasks").update({ 
+                    set("done", done)
+                    set("status", newStatus)
+                }) { filter { eq("id", taskId) } } }
                 catch (e: Exception) { Log.w(TAG, "Supabase sync failed for toggleTask: ${e.message}") }
             }
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error toggling task in Room: ${e.message}", e)
+            false
+        }
+    }
+
+    suspend fun updateTaskStatus(taskId: String, status: String): Boolean {
+        val done = status == "done"
+        return try {
+            dao.setStatus(taskId, status, done)
+            bgScope.launch {
+                try { db.from("tasks").update({
+                    set("status", status)
+                    set("done", done)
+                }) { filter { eq("id", taskId) } } }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for updateTaskStatus: ${e.message}") }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating task status in Room: ${e.message}", e)
+            false
+        }
+    }
+
+    suspend fun updateTask(task: Task): Boolean {
+        return try {
+            dao.upsert(task.toEntity())
+            bgScope.launch {
+                try { db.from("tasks").upsert(task) }
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for updateTask: ${e.message}") }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating task in Room: ${e.message}", e)
             false
         }
     }

@@ -91,6 +91,34 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) {
         prefs.edit().putStringSet("blocked_apps", apps).apply()
         _blockedApps.value = apps
     }
+
+    private val defaultCategories = setOf(
+        "Work", "Study", "Exercise", "Reading", "Finance", 
+        "Health", "Personal", "Deep Work", "Routine", "Rest", 
+        "Fitness", "Learning", "Focus"
+    )
+
+    private val _categories = MutableStateFlow(
+        prefs.getStringSet("custom_categories", defaultCategories) ?: defaultCategories
+    )
+    val categories: StateFlow<Set<String>> = _categories.asStateFlow()
+
+    fun addCategory(category: String) {
+        val current = _categories.value.toMutableSet()
+        val normalized = category.trim().lowercase().replaceFirstChar { it.uppercase() }
+        if (normalized.isNotBlank() && current.add(normalized)) {
+            prefs.edit().putStringSet("custom_categories", current).apply()
+            _categories.value = current
+        }
+    }
+
+    fun removeCategory(category: String) {
+        val current = _categories.value.toMutableSet()
+        if (current.remove(category)) {
+            prefs.edit().putStringSet("custom_categories", current).apply()
+            _categories.value = current
+        }
+    }
 }
 
 

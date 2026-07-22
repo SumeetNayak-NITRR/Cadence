@@ -35,6 +35,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+
 @Composable
 fun ProfileScreen(
     navController: NavController,
@@ -54,8 +58,18 @@ fun ProfileScreen(
     val hasUsageStats        by viewModel.hasUsageStatsPermission.collectAsStateWithLifecycle()
     val hasOverlay           by viewModel.hasOverlayPermission.collectAsStateWithLifecycle()
     val hasNotification      by viewModel.hasNotificationPermission.collectAsStateWithLifecycle()
+    val hasExactAlarm        by viewModel.hasExactAlarmPermission.collectAsStateWithLifecycle()
+    val categories           by viewModel.categories.collectAsStateWithLifecycle()
     val context              = LocalContext.current
     val lifecycleOwner       = LocalLifecycleOwner.current
+
+    var showCategoryManager by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        viewModel.checkPermissions()
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -100,8 +114,8 @@ fun ProfileScreen(
 
         Spacer(Modifier.height(Spacing.xl))
 
-        // ── Appearance ────────────────────────────────────────────────────────
-        EyebrowSection(label = "Appearance")
+        // ── Appearance & Customization ────────────────────────────────────────
+        EyebrowSection(label = "Appearance & Customization")
         AppCard(modifier = Modifier.padding(horizontal = Spacing.screen)) {
             ProfileToggleRow(
                 label    = "Dark Mode",
@@ -110,6 +124,15 @@ fun ProfileScreen(
                 colors   = colors, typo = typo,
                 onCheck  = { viewModel.setThemeMode(if (it) "dark" else "light") }
             )
+            Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
+            ProfileActionRow(
+                label = "Manage Categories", 
+                icon = Icons.Outlined.Category, 
+                colors = colors, 
+                typo = typo
+            ) {
+                showCategoryManager = true
+            }
         }
 
         Spacer(Modifier.height(Spacing.md))
@@ -178,11 +201,24 @@ fun ProfileScreen(
             })
             Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
             PermissionStatusRow("Notifications", "Required for block alerts", colors, typo, granted = hasNotification, onClick = {
-                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && !hasNotification) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                }
             })
+            
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
+                PermissionStatusRow("Alarms & Reminders", "Required for exact schedule alerts", colors, typo, granted = hasExactAlarm, onClick = {
+                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                })
+            }
         }
 
         Spacer(Modifier.height(Spacing.md))
@@ -273,6 +309,15 @@ fun ProfileScreen(
                 .fillMaxWidth()
                 .padding(bottom = Spacing.xxl),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+    }
+    
+    if (showCategoryManager) {
+        com.sumeet.cadence.ui.component.CategoryManagerSheet(
+            categories = categories,
+            onDismiss = { showCategoryManager = false },
+            onAddCategory = { viewModel.addCategory(it) },
+            onRemoveCategory = { viewModel.removeCategory(it) }
         )
     }
 }

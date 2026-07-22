@@ -30,6 +30,7 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoutineBlockEditorSheet(
+    categories: Set<String>,
     initialBlock: RoutineBlock?,
     onDismiss: () -> Unit,
     onSave: (RoutineBlock) -> Unit,
@@ -45,12 +46,11 @@ fun RoutineBlockEditorSheet(
     var label by remember { mutableStateOf(initialBlock?.label ?: "") }
     var startTime by remember { mutableStateOf(initialBlock?.startTime ?: "08:00") }
     var endTime by remember { mutableStateOf(initialBlock?.endTime ?: "09:00") }
-    var category by remember { mutableStateOf(initialBlock?.category ?: "focus") }
+    var category by remember { mutableStateOf(initialBlock?.category ?: categories.firstOrNull() ?: "") }
     
     // Days logic (1=Mon, 7=Sun). Default to Mon-Fri (1..5)
     var activeDays by remember { mutableStateOf(initialBlock?.days?.toSet() ?: setOf(1, 2, 3, 4, 5)) }
 
-    val categories = listOf("focus", "deep work", "learning", "fitness", "break", "routine", "rest")
     val daysOfWeek = listOf(
         1 to "M", 2 to "T", 3 to "W", 4 to "T", 5 to "F", 6 to "S", 7 to "S"
     )
@@ -175,7 +175,7 @@ fun RoutineBlockEditorSheet(
             Text("CATEGORY", style = typo.eyebrow.copy(color = colors.textMuted))
             Spacer(Modifier.height(Spacing.xs))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                items(categories) { cat ->
+                items(categories.toList().sorted()) { cat ->
                     val isSelected = category == cat
                     Box(
                         modifier = Modifier

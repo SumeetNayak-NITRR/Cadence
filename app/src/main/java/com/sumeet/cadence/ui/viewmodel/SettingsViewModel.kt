@@ -23,6 +23,10 @@ class SettingsViewModel @Inject constructor(
     val soundEnabled = prefs.soundEnabled
     val pomoLength = prefs.pomoLength
     val themeMode = prefs.themeMode
+    val categories = prefs.categories
+
+    fun addCategory(category: String) = prefs.addCategory(category)
+    fun removeCategory(category: String) = prefs.removeCategory(category)
 
     val strictModeEnabled = prefs.strictModeEnabled
 
@@ -52,6 +56,9 @@ class SettingsViewModel @Inject constructor(
     private val _hasNotificationPermission = MutableStateFlow(false)
     val hasNotificationPermission = _hasNotificationPermission.asStateFlow()
 
+    private val _hasExactAlarmPermission = MutableStateFlow(false)
+    val hasExactAlarmPermission = _hasExactAlarmPermission.asStateFlow()
+
     init {
         checkPermissions()
     }
@@ -63,6 +70,12 @@ class SettingsViewModel @Inject constructor(
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
         } else {
             androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+        _hasExactAlarmPermission.value = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
         }
     }
 

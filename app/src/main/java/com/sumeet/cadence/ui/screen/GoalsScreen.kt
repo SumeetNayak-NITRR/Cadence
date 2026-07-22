@@ -100,6 +100,8 @@ fun GoalsScreen(
     val typo = LocalAppTypography.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+
     var showAddSheet by remember { mutableStateOf(false) }
     var addSheetInitialType by remember { mutableStateOf<String?>(null) }
     var addSheetInitialParent by remember { mutableStateOf<String?>(null) }
@@ -186,6 +188,7 @@ fun GoalsScreen(
 
     if (showAddSheet) {
         AddGoalBottomSheet(
+            categories = categories,
             rawGoals = uiState.rawGoals,
             initialType = addSheetInitialType,
             initialParentId = addSheetInitialParent,

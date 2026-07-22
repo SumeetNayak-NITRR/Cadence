@@ -29,18 +29,6 @@ import androidx.compose.ui.unit.sp
 import com.sumeet.cadence.data.model.Goal
 import com.sumeet.cadence.ui.theme.*
 
-// ─── Category constants ────────────────────────────────────────────────────
-private val CATEGORIES = listOf("Work", "Study", "Exercise", "Reading", "Finance", "Health", "Personal")
-private val CATEGORY_COLORS = mapOf(
-    "Work"     to Color(0xFF5C9DEB),
-    "Study"    to Color(0xFF9B7FE8),
-    "Exercise" to Color(0xFFFF8C42),
-    "Reading"  to Color(0xFF4CAF8A),
-    "Finance"  to Color(0xFFFFD54F),
-    "Health"   to Color(0xFFEF5350),
-    "Personal" to Color(0xFFAB47BC)
-)
-
 // ─── Goal type metadata ────────────────────────────────────────────────────
 private data class GoalTypeInfo(
     val type: String,       // internal: northstar, outcome, focus
@@ -77,6 +65,7 @@ private val VALUE_TYPES = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddGoalBottomSheet(
+    categories: Set<String>,
     rawGoals: List<Goal>,
     initialType: String? = null,
     initialParentId: String? = null,
@@ -185,12 +174,12 @@ fun AddGoalBottomSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("CATEGORY", style = typo.eyebrow.copy(color = colors.textMuted))
                 // Wrap chips
-                val chunks = CATEGORIES.chunked(4)
+                val chunks = categories.toList().sorted().chunked(4)
                 chunks.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { cat ->
                             val isSelected = selectedCategory == cat
-                            val chipColor = CATEGORY_COLORS[cat] ?: colors.primary
+                            val chipColor = com.sumeet.cadence.ui.component.categoryColor(cat)
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(Radius.full))

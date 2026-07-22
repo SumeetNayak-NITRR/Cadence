@@ -1,6 +1,7 @@
 package com.sumeet.cadence.ui.component
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -44,6 +45,18 @@ fun CircularProgressRing(
         label         = "ringProgress"
     )
 
+    // Pulsing effect
+    val infiniteTransition = androidx.compose.animation.core.rememberInfiniteTransition()
+    val glowAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 0.8f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(1500, easing = FastOutSlowInEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "glowAlpha"
+    )
+
     Box(
         modifier          = Modifier.size(size),
         contentAlignment  = Alignment.Center
@@ -64,6 +77,22 @@ fun CircularProgressRing(
                 topLeft    = topLeft,
                 size       = arcSize
             )
+
+            // Outer glow if color is primary
+            if (progress > 0) {
+                drawArc(
+                    brush = androidx.compose.ui.graphics.Brush.sweepGradient(
+                        colors = listOf(color.copy(alpha = 0f), color.copy(alpha = glowAlpha), color.copy(alpha = 0f)),
+                        center = androidx.compose.ui.geometry.Offset(size.toPx()/2, size.toPx()/2)
+                    ),
+                    startAngle = -90f,
+                    sweepAngle = 360f * animProgress,
+                    useCenter  = false,
+                    style      = Stroke(stroke * 2.5f, cap = StrokeCap.Round),
+                    topLeft    = topLeft,
+                    size       = arcSize
+                )
+            }
 
             // Progress arc
             drawArc(

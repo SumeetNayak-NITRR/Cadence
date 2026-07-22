@@ -13,5 +13,8 @@ data class Task(
     @SerialName("carried_over") val carriedOver: Boolean = false,
     @SerialName("completed_at") val completedAt: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
-    @SerialName("linked_goal_id") val linkedGoalId: String? = null
+    @SerialName("linked_goal_id") val linkedGoalId: String? = null,
+    val priority: Int = 0, // 0: Low, 1: Medium, 2: High
+    @SerialName("due_date") val dueDate: String? = null,
+    val status: String = "todo" // "todo", "in_progress", "done"
 )

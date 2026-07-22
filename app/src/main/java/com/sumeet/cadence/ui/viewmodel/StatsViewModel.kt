@@ -349,7 +349,8 @@ class StatsViewModel @Inject constructor(
                 .take(20)
                 
             allLogs.forEach { log ->
-                val cat = log.category ?: "Other"
+                val rawCat = log.category?.trim() ?: "Other"
+                val cat = if (rawCat.isBlank()) "Other" else rawCat.lowercase().replaceFirstChar { it.uppercase() }
                 catTotals[cat] = (catTotals[cat] ?: 0) + (log.durationMin ?: 0)
             }
             val totalCatDuration = catTotals.values.sum().coerceAtLeast(1)

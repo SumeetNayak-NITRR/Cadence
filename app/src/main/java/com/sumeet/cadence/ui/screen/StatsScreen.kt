@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -145,46 +146,49 @@ fun CustomTabRow(
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
 
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.full))
+            .background(colors.surface)
+            .padding(4.dp)
+    ) {
         val tabWidth = maxWidth / tabs.size
 
         val indicatorOffset by animateDpAsState(
             targetValue = tabWidth * selectedTabIndex,
-            animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f),
             label = "tabIndicator"
         )
 
-        Column {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                tabs.forEachIndexed { index, title ->
-                    val isSelected = index == selectedTabIndex
-                    Box(
-                        modifier = Modifier
-                            .width(tabWidth)
-                            .clickable { onTabSelected(index) }
-                            .padding(vertical = Spacing.sm),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = title,
-                            style = typo.labelLarge.copy(
-                                color = if (isSelected) colors.primary else colors.textMuted,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                            )
+        Box(
+            modifier = Modifier
+                .width(tabWidth)
+                .matchParentSize()
+                .offset(x = indicatorOffset)
+                .clip(RoundedCornerShape(Radius.full))
+                .background(colors.background) // the "pill" color
+        )
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            tabs.forEachIndexed { index, title ->
+                val isSelected = index == selectedTabIndex
+                Box(
+                    modifier = Modifier
+                        .width(tabWidth)
+                        .clickable { onTabSelected(index) }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = title,
+                        style = typo.labelMedium.copy(
+                            color = if (isSelected) colors.primary else colors.textMuted,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                         )
-                    }
+                    )
                 }
             }
-
-            Box(
-                modifier = Modifier
-                    .width(tabWidth)
-                    .offset(x = indicatorOffset)
-                    .padding(horizontal = 16.dp)
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(Radius.full))
-                    .background(colors.primary)
-            )
         }
     }
 }
@@ -205,6 +209,22 @@ fun OverviewTabContent(uiState: StatsUiState) {
             .padding(horizontal = Spacing.screen)
             .padding(bottom = 100.dp)
     ) {
+        
+        // ── Jarvis Insight ──
+        val insightText = when {
+            uiState.focusScore >= 80 -> "You're in the zone! With a focus score this high, you are crushing your goals."
+            uiState.focusScore >= 50 -> "Consistent effort. Try blocking out one more deep work session today to boost your score."
+            else -> "A slow start, but that's okay. Let's schedule a 25-minute Pomodoro session to build momentum."
+        }
+        
+        DailyBriefCard(
+            goalName = "Performance Insight",
+            insight = insightText,
+            isPositive = uiState.focusScore >= 50,
+            modifier = Modifier.fillMaxWidth()
+        )
+        
+        Spacer(Modifier.height(Spacing.lg))
 
         // ── Hero Focus Score ──
         AppCard(modifier = Modifier.fillMaxWidth()) {
@@ -523,7 +543,13 @@ fun TasksTabContent(uiState: StatsUiState) {
             }
         } else {
             AppCard(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // Radar Chart
+                    CategoryRadarChart(
+                        data = uiState.categoryDistribution,
+                        modifier = Modifier.fillMaxWidth().height(220.dp).padding(16.dp)
+                    )
+                    
                     uiState.categoryDistribution.entries
                         .sortedByDescending { it.value }
                         .forEach { (cat, pct) ->
@@ -893,15 +919,26 @@ private fun AppUsageRow(app: AppUsageUiModel, maxDurationMin: Int) {
                 animationSpec = tween(700, easing = FastOutSlowInEasing),
                 label = "appBar"
             )
+            
+            val barColor = when {
+                app.durationMin < 30 -> Color(0xFF4CAF50)
+                app.durationMin < 60 -> Color(0xFFFFA000)
+                else -> Color(0xFFE53935)
+            }
+            
             Box(
-                modifier = Modifier.fillMaxWidth().height(4.dp)
+                modifier = Modifier.fillMaxWidth().height(6.dp)
                     .clip(RoundedCornerShape(Radius.full))
                     .background(colors.outline.copy(alpha = 0.2f))
             ) {
                 Box(
-                    modifier = Modifier.fillMaxWidth(animBar).height(4.dp)
+                    modifier = Modifier.fillMaxWidth(animBar).height(6.dp)
                         .clip(RoundedCornerShape(Radius.full))
-                        .background(colors.primary.copy(alpha = 0.7f))
+                        .background(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(barColor, barColor.copy(alpha = 0.7f))
+                            )
+                        )
                 )
             }
         }
@@ -969,19 +1006,35 @@ fun FocusLineChart(data: List<Float>, labels: List<String>, modifier: Modifier =
                 path.cubicTo(controlX, p1.y, controlX, p2.y, p2.x, p2.y)
                 fillPath.cubicTo(controlX, p1.y, controlX, p2.y, p2.x, p2.y)
             }
+            val pathMeasure = androidx.compose.ui.graphics.PathMeasure()
+            pathMeasure.setPath(path, false)
+            val animatedPath = Path()
+            pathMeasure.getSegment(0f, pathMeasure.length * fillFraction, animatedPath, true)
 
-            fillPath.lineTo(points.last().x, height)
-            fillPath.close()
+            // The fill path needs to be built from the animated path
+            val animFillPath = Path()
+            animFillPath.addPath(animatedPath)
+            if (fillFraction > 0f) {
+                // Find the last point of the animated path by measuring again
+                val currentLength = pathMeasure.length * fillFraction
+                val pos = pathMeasure.getPosition(currentLength)
+                animFillPath.lineTo(pos.x, height)
+                animFillPath.lineTo(points.first().x, height)
+                animFillPath.close()
+                
+                drawPath(
+                    path = animFillPath,
+                    brush = Brush.verticalGradient(listOf(gradientColor, Color.Transparent), startY = 0f, endY = height)
+                )
+            }
+            
+            drawPath(path = animatedPath, color = primaryColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
 
-            drawPath(
-                path = fillPath,
-                brush = Brush.verticalGradient(listOf(gradientColor, Color.Transparent), startY = 0f, endY = height)
-            )
-            drawPath(path = path, color = primaryColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-
-            val last = points.last()
-            drawCircle(color = primaryColor, radius = 5.dp.toPx(), center = last)
-            drawCircle(color = colors.surface, radius = 2.5f.dp.toPx(), center = last)
+            if (fillFraction == 1f) {
+                val last = points.last()
+                drawCircle(color = primaryColor, radius = 5.dp.toPx(), center = last)
+                drawCircle(color = colors.surface, radius = 2.5f.dp.toPx(), center = last)
+            }
         }
 
         Row(
@@ -1049,6 +1102,22 @@ fun TaskBarChart(data: List<Float>, modifier: Modifier = Modifier) {
                     size = Size(barWidth, barHeight),
                     cornerRadius = CornerRadius(6.dp.toPx())
                 )
+                
+                // Value Label
+                if (fillFraction > 0.8f && value > 0) {
+                    val text = value.toInt().toString()
+                    val textPaint = android.graphics.Paint().apply {
+                        color = android.graphics.Color.GRAY
+                        textSize = 32f
+                        textAlign = android.graphics.Paint.Align.CENTER
+                    }
+                    drawContext.canvas.nativeCanvas.drawText(
+                        text,
+                        x + (barWidth / 2),
+                        y - 12f,
+                        textPaint
+                    )
+                }
             }
         }
 
@@ -1094,6 +1163,103 @@ fun ContributionHeatmap(data: List<HeatmapDay>) {
                             .background(color)
                     )
                 }
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Category Radar Chart
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun CategoryRadarChart(data: Map<String, Float>, modifier: Modifier = Modifier) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+
+    var animationPlayed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { animationPlayed = true }
+
+    val animProgress by animateFloatAsState(
+        targetValue = if (animationPlayed) 1f else 0f,
+        animationSpec = tween(1500, easing = FastOutSlowInEasing),
+        label = "radarAnim"
+    )
+
+    if (data.isEmpty() || data.size < 3) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text("Not enough categories for radar chart", style = typo.caption.copy(color = colors.textMuted))
+        }
+        return
+    }
+
+    Box(modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2, size.height / 2)
+            val radius = (size.minDimension / 2) * 0.8f
+
+            val entries = data.entries.toList()
+            val angleStep = (2 * Math.PI) / entries.size
+
+            // Draw grid polygons (3 concentric rings)
+            for (ring in 1..3) {
+                val r = radius * (ring / 3f)
+                val path = Path()
+                for (i in entries.indices) {
+                    val angle = i * angleStep - Math.PI / 2
+                    val x = center.x + r * Math.cos(angle).toFloat()
+                    val y = center.y + r * Math.sin(angle).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+                drawPath(path = path, color = colors.outline.copy(alpha = 0.2f), style = Stroke(1f))
+            }
+
+            // Draw data polygon
+            val dataPath = Path()
+            val dataPoints = mutableListOf<Offset>()
+            for (i in entries.indices) {
+                val value = entries[i].value * animProgress // Animate value growing
+                val angle = i * angleStep - Math.PI / 2
+                val r = radius * value.coerceIn(0f, 1f)
+                val x = center.x + r * Math.cos(angle).toFloat()
+                val y = center.y + r * Math.sin(angle).toFloat()
+                dataPoints.add(Offset(x, y))
+                if (i == 0) dataPath.moveTo(x, y) else dataPath.lineTo(x, y)
+                
+                // Draw Label
+                val labelR = radius * 1.25f
+                val labelX = center.x + labelR * Math.cos(angle).toFloat()
+                val labelY = center.y + labelR * Math.sin(angle).toFloat()
+                
+                val textPaint = android.graphics.Paint().apply {
+                    color = android.graphics.Color.GRAY
+                    textSize = 30f
+                    textAlign = android.graphics.Paint.Align.CENTER
+                }
+                drawContext.canvas.nativeCanvas.drawText(
+                    entries[i].key,
+                    labelX,
+                    labelY + 10f, // vertical offset
+                    textPaint
+                )
+            }
+            dataPath.close()
+
+            // Fill polygon
+            drawPath(
+                path = dataPath,
+                color = colors.primary.copy(alpha = 0.3f)
+            )
+            // Stroke polygon
+            drawPath(
+                path = dataPath,
+                color = colors.primary,
+                style = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+            )
+            // Draw points
+            dataPoints.forEach { pt ->
+                drawCircle(color = colors.primary, radius = 4.dp.toPx(), center = pt)
             }
         }
     }

@@ -31,8 +31,11 @@ data class GoalsUiState(
 @HiltViewModel
 class GoalsViewModel @Inject constructor(
     private val repository: GoalRepository,
-    private val routineRepo: RoutineRepository
+    private val routineRepo: RoutineRepository,
+    private val prefs: com.sumeet.cadence.data.AppPreferences
 ) : ViewModel() {
+
+    val categories = prefs.categories
 
     private val _uiState = MutableStateFlow(GoalsUiState())
     val uiState: StateFlow<GoalsUiState> = _uiState.asStateFlow()

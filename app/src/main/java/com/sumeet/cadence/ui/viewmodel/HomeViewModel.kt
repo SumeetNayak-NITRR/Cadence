@@ -21,6 +21,10 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import javax.inject.Inject
 
+enum class TaskFilter {
+    ALL, TODAY, UPCOMING, INBOX
+}
+
 data class HomeUiState(
     val isLoading: Boolean = true,
     val currentBlock: RoutineBlock? = null,
@@ -37,7 +41,8 @@ data class HomeUiState(
     val dateKey: String = todayDateKey(),
     val dailyBriefInsight: String = "",       // JARVIS: the most actionable goal insight for today
     val dailyBriefGoalName: String = "",      // Which goal the brief is about
-    val dailyBriefIsPositive: Boolean = true  // green vs orange tone
+    val dailyBriefIsPositive: Boolean = true, // green vs orange tone
+    val currentFilter: TaskFilter = TaskFilter.TODAY
 )
 
 @HiltViewModel
@@ -47,6 +52,8 @@ class HomeViewModel @Inject constructor(
     private val goalRepo: GoalRepository,
     private val prefs: AppPreferences
 ) : ViewModel() {
+
+    val categories = prefs.categories
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -225,12 +232,18 @@ class HomeViewModel @Inject constructor(
 
     // ─── Task Actions ─────────────────────────────────────────────────────────
 
-    fun addTask(text: String, linkedGoalId: String? = null) {
+    fun setTaskFilter(filter: TaskFilter) {
+        _uiState.update { it.copy(currentFilter = filter) }
+    }
+
+    fun addTask(text: String, linkedGoalId: String? = null, priority: Int = 0, dueDate: String? = null) {
         val task = Task(
             text    = text,
             dateKey = todayDateKey(),
             done    = false,
-            linkedGoalId = linkedGoalId
+            linkedGoalId = linkedGoalId,
+            priority = priority,
+            dueDate = dueDate
         )
         _uiState.update { it.copy(tasks = it.tasks + task) }
         viewModelScope.launch { taskRepo.addTask(task) }
@@ -345,9 +358,14 @@ class HomeViewModel @Inject constructor(
     
     fun injectUserTimetable() {
         viewModelScope.launch {
-            // First clear existing blocks
-            _uiState.value.allBlocks.forEach { block ->
-                routineRepo.deleteBlock(block.id)
+            // First clear ALL existing blocks from the database
+            try {
+                val currentBlocks = allBlocksFlow.first()
+                currentBlocks.forEach { block ->
+                    routineRepo.deleteBlock(block.id)
+                }
+            } catch (e: Exception) {
+                // flow might be empty, that's fine
             }
 
             val blocksToInsert = mutableListOf<RoutineBlock>()

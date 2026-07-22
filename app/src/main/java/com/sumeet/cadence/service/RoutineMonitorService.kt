@@ -1,15 +1,10 @@
 package com.sumeet.cadence.service
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import android.util.Log
-import androidx.core.app.NotificationCompat
-import com.sumeet.cadence.R
 import com.sumeet.cadence.data.model.ActivityLog
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -27,17 +22,12 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class RoutineMonitorService : Service() {
 
-    @Inject
-    lateinit var routineRepository: RoutineRepository
-
-    @Inject
-    lateinit var goalRepository: com.sumeet.cadence.data.repository.GoalRepository
-
-    @Inject
-    lateinit var appPreferences: AppPreferences
-
-    @Inject
-    lateinit var distractionRepository: DistractionRepository
+    @Inject lateinit var routineRepository: RoutineRepository
+    @Inject lateinit var goalRepository: com.sumeet.cadence.data.repository.GoalRepository
+    @Inject lateinit var appPreferences: AppPreferences
+    @Inject lateinit var distractionRepository: DistractionRepository
+    @Inject lateinit var notificationManager: com.sumeet.cadence.util.JarvisNotificationManager
+    @Inject lateinit var alarmScheduler: com.sumeet.cadence.util.AlarmScheduler
 
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
@@ -46,7 +36,6 @@ class RoutineMonitorService : Service() {
     private lateinit var timerManager: FloatingTimerManager
     private lateinit var distractionMonitor: DistractionMonitor
 
-    private var lastActiveBlockId: String? = null
     private var isMonitoringStarted = false
 
     override fun onCreate() {
@@ -62,11 +51,11 @@ class RoutineMonitorService : Service() {
             timerManager = timerManager,
             scope = serviceScope
         )
-        createNotificationChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(Constants.NOTIF_ID_MONITOR, buildNotification())
+        val notif = notificationManager.buildForegroundNotification("Monitoring your routine…")
+        startForeground(Constants.NOTIF_ID_MONITOR, notif)
 
         if (!PermissionHelper.allCriticalPermissionsGranted(this)) {
             Log.w("RoutineMonitorService", "Permissions missing. Please grant them in the app.")
@@ -74,7 +63,13 @@ class RoutineMonitorService : Service() {
 
         if (!isMonitoringStarted) {
             isMonitoringStarted = true
-            startMonitoringLoop()
+            
+            // Initial alarm schedule
+            serviceScope.launch {
+                val blocks = routineRepository.getTodaysBlocks()
+                alarmScheduler.scheduleNextBlockAlarm(blocks)
+            }
+
             startPomodoroLoop()
             distractionMonitor.start()
         }
@@ -82,23 +77,8 @@ class RoutineMonitorService : Service() {
         return START_STICKY
     }
 
-    private fun startMonitoringLoop() {
-        serviceScope.launch {
-            while (isActive) {
-                try {
-                    if (PermissionHelper.allCriticalPermissionsGranted(this@RoutineMonitorService)) {
-                        checkRoutineTransitions()
-                    }
-                } catch (e: Exception) {
-                    Log.e("RoutineMonitorService", "Error in monitoring loop", e)
-                }
-                delay(5000L) // Check routine transitions every 5 seconds
-            }
-        }
-    }
-
     private fun startPomodoroLoop() {
-        // React instantly to state changes for the widget UI (no 1s polling delay)
+        // React instantly to state changes for the widget UI
         serviceScope.launch {
             kotlinx.coroutines.flow.combine(
                 FocusState.isFocusing, 
@@ -123,14 +103,11 @@ class RoutineMonitorService : Service() {
 
                 if (running && timeLeft > 0) {
                     FocusState.tick()
-                    updateForegroundNotification()
+                    updateForegroundStatus()
 
                     if (FocusState.pomoTimeLeft.value == 0) {
                         FocusState.setFocusing(false)
-                        sendPushNotification(
-                            "Focus Session Complete",
-                            "Take a break! You've earned it."
-                        )
+                        notificationManager.sendPomodoroCompleteAlert(appPreferences.soundEnabled.value)
                         
                         // Log activity if linked to a Goal
                         val goalId = FocusState.linkedGoalId.value
@@ -151,13 +128,7 @@ class RoutineMonitorService : Service() {
                             FocusState.setLinkedGoalId(null)
                         }
 
-                        if (appPreferences.soundEnabled.value) {
-                            try {
-                                val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-                                android.media.RingtoneManager.getRingtone(applicationContext, uri)?.play()
-                            } catch (e: Exception) { }
-                        }
-                        updateForegroundNotification()
+                        updateForegroundStatus()
                     } else if (FocusState.pomoTimeLeft.value % 60 == 0) {
                         if (appPreferences.soundEnabled.value) {
                             try {
@@ -168,37 +139,22 @@ class RoutineMonitorService : Service() {
                         }
                     }
                 } else if (!running && timeLeft != 25 * 60) {
-                    updateForegroundNotification()
+                    updateForegroundStatus()
                 }
                 delay(1000L)
             }
         }
     }
 
-
-    private suspend fun checkRoutineTransitions() {
-        val blocks = routineRepository.getTodaysBlocks()
-        val now = java.time.LocalTime.now()
-        val nowStr = String.format("%02d:%02d", now.hour, now.minute)
-
-        val activeBlock = blocks.find { block ->
-            val startTime = block.startTime.substring(0, 5)
-            val endTime = block.endTime.substring(0, 5)
-            nowStr >= startTime && nowStr < endTime
+    private fun updateForegroundStatus() {
+        val text = if (FocusState.isFocusing.value) {
+            val mins = FocusState.pomoTimeLeft.value / 60
+            val secs = FocusState.pomoTimeLeft.value % 60
+            "Focusing: ${String.format("%02d:%02d", mins, secs)} remaining"
+        } else {
+            "Monitoring your routine…"
         }
-
-        // Notify on block transition
-        if (activeBlock?.id != lastActiveBlockId) {
-            if (activeBlock != null && lastActiveBlockId != null) {
-                sendPushNotification(
-                    "Time for ${activeBlock.label}",
-                    "${activeBlock.startTime} - ${activeBlock.endTime}"
-                )
-                FocusState.setFocusing(false)
-                FocusState.setTimeLeft(appPreferences.pomoLength.value.toInt() * 60)
-            }
-            lastActiveBlockId = activeBlock?.id
-        }
+        notificationManager.updateForegroundNotification(text)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -207,53 +163,6 @@ class RoutineMonitorService : Service() {
         super.onDestroy()
         distractionMonitor.stop()
         serviceJob.cancel()
-    }
-
-    private fun buildNotification(): Notification {
-        val text = if (FocusState.isFocusing.value) {
-            val mins = FocusState.pomoTimeLeft.value / 60
-            val secs = FocusState.pomoTimeLeft.value % 60
-            "Focusing: ${String.format("%02d:%02d", mins, secs)} remaining"
-        } else {
-            "Monitoring your routine…"
-        }
-
-        return NotificationCompat.Builder(this, Constants.CHANNEL_MONITOR)
-            .setContentTitle("Cadence")
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setOngoing(true)
-            .setSilent(true)
-            .build()
-    }
-
-    private fun updateForegroundNotification() {
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(Constants.NOTIF_ID_MONITOR, buildNotification())
-    }
-
-    private fun sendPushNotification(title: String, text: String) {
-        if (!appPreferences.notificationsEnabled.value) return
-
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val notification = NotificationCompat.Builder(this, Constants.CHANNEL_MONITOR)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .build()
-
-        notificationManager.notify(System.currentTimeMillis().toInt(), notification)
-    }
-
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            Constants.CHANNEL_MONITOR,
-            "Routine Monitor",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply { description = "Keeps Cadence running in the background" }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     companion object {

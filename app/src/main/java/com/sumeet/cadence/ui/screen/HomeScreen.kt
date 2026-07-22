@@ -23,6 +23,8 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -33,6 +35,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -63,6 +66,8 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.min
 
+import com.sumeet.cadence.ui.viewmodel.TaskFilter
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -88,6 +93,7 @@ fun HomeScreen(
     // Bottom Sheet State
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showJournalSheet by remember { mutableStateOf(false) }
+    var showAddTaskSheet by remember { mutableStateOf(false) }
     var blockToComplete by remember { mutableStateOf<RoutineBlock?>(null) }
 
     // Permissions check
@@ -192,42 +198,96 @@ fun HomeScreen(
                 }
             }
 
-            // ─ Tasks
+            // ─ Tasks Hub
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.screen),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    EyebrowSection("Tasks", modifier = Modifier)
-                    if (uiState.tasksTotal > 0) {
-                        Text(
-                            text = "${uiState.tasksDone}/${uiState.tasksTotal} done",
-                            style = LocalAppTypography.current.caption.copy(
-                                color = colors.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                Spacer(Modifier.height(Spacing.sm))
+                EyebrowSection("Tasks", modifier = Modifier.padding(horizontal = Spacing.screen))
+                Spacer(Modifier.height(Spacing.sm))
+                TaskFilterRow(
+                    currentFilter = uiState.currentFilter,
+                    onFilterSelect = { viewModel.setTaskFilter(it) }
+                )
+                Spacer(Modifier.height(Spacing.md))
+            }
+
+            val filteredTasks = uiState.tasks.filter { task ->
+                when (uiState.currentFilter) {
+                    TaskFilter.ALL -> true
+                    TaskFilter.TODAY -> task.dateKey == com.sumeet.cadence.util.todayDateKey()
+                    TaskFilter.UPCOMING -> task.dueDate != null && task.dueDate > com.sumeet.cadence.util.todayDateKey()
+                    TaskFilter.INBOX -> task.dueDate == null && task.dateKey != com.sumeet.cadence.util.todayDateKey()
+                }
+            }
+            
+            if (filteredTasks.isEmpty()) {
+                item {
+                    Text(
+                        "No tasks here yet.", 
+                        style = LocalAppTypography.current.bodyMedium.copy(color = colors.textMuted),
+                        modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.md)
+                    )
+                }
+            } else {
+                items(filteredTasks.size) { index ->
+                    val task = filteredTasks[index]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.toggleTask(task.id) }
+                            .padding(horizontal = Spacing.screen, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Custom check circle (Todoist style)
+                        val checkColor = when {
+                            task.done -> colors.textMuted
+                            task.priority == 2 -> Color(0xFFFF5252)
+                            task.priority == 1 -> Color(0xFFFFCA28)
+                            else -> colors.textSecondary
+                        }
+                        
+                        Icon(
+                            imageVector = if (task.done) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                            contentDescription = "Done",
+                            tint = checkColor,
+                            modifier = Modifier.size(24.dp)
                         )
+                        
+                        Spacer(Modifier.width(16.dp))
+                        
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = task.text,
+                                style = LocalAppTypography.current.bodyMedium.copy(
+                                    color = if (task.done) colors.textSecondary else colors.textPrimary,
+                                    textDecoration = if (task.done) TextDecoration.LineThrough else null
+                                )
+                            )
+                            
+                            if (task.dueDate != null || task.linkedGoalId != null) {
+                                Spacer(Modifier.height(4.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    if (task.dueDate != null) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Outlined.Event, contentDescription = null, modifier = Modifier.size(12.dp), tint = if (task.done) colors.textMuted else colors.primary)
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(task.dueDate!!, style = LocalAppTypography.current.caption.copy(color = if (task.done) colors.textMuted else colors.primary))
+                                        }
+                                    }
+                                    if (task.linkedGoalId != null) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(12.dp), tint = colors.textMuted)
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Goal", style = LocalAppTypography.current.caption.copy(color = colors.textMuted))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (index < filteredTasks.size - 1) {
+                        HorizontalDivider(color = colors.outline.copy(alpha = 0.5f), thickness = 0.5.dp, modifier = Modifier.padding(horizontal = Spacing.screen))
                     }
                 }
-                Spacer(Modifier.height(Spacing.sm))
-            }
-            items(uiState.tasks, key = { it.id }) { task ->
-                TaskRow(
-                    task = task,
-                    onToggle = { viewModel.toggleTask(task.id) },
-                    onEdit = { newText -> viewModel.updateTask(task.id, newText) },
-                    onDelete = { viewModel.deleteTask(task.id) },
-                    modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.xs)
-                )
-            }
-            item {
-                AddTaskRow(
-                    activeGoals = uiState.activeGoals,
-                    onAdd = { text, goalId -> viewModel.addTask(text, goalId) }
-                )
             }
         }
         
@@ -252,6 +312,36 @@ fun HomeScreen(
                         coroutineScope.launch { sheetState.hide() }.invokeOnCompletion {
                             if (!sheetState.isVisible) showJournalSheet = false
                         }
+                    }
+                )
+            }
+        }
+
+        // ─ Add Task FAB
+        FloatingActionButton(
+            onClick = { showAddTaskSheet = true },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = Spacing.screen, bottom = 100.dp),
+            containerColor = colors.primary,
+            contentColor = colors.onPrimary,
+            shape = CircleShape
+        ) {
+            Icon(Icons.Default.Add, contentDescription = "Add Task")
+        }
+
+        // Add Task Bottom Sheet
+        if (showAddTaskSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showAddTaskSheet = false },
+                sheetState = sheetState,
+                containerColor = colors.surface,
+                dragHandle = { BottomSheetDefaults.DragHandle(color = colors.textMuted) }
+            ) {
+                AddTaskBottomSheet(
+                    onAdd = { text, priority, dueDate ->
+                        viewModel.addTask(text, null, priority, dueDate)
+                        showAddTaskSheet = false
                     }
                 )
             }
@@ -645,52 +735,91 @@ fun TaskRow(
     var isEditing by remember { mutableStateOf(false) }
     var editText by remember { mutableStateOf(task.text) }
 
-    AppCard(modifier = modifier, cornerRadius = Radius.md) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
+            androidx.compose.animation.AnimatedContent(targetState = task.done, label = "checkbox") { done ->
+                if (done) {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckCircle,
+                        contentDescription = "Done",
+                        tint = colors.primary
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Circle,
+                        contentDescription = "Pending",
+                        tint = colors.textMuted
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        
+        if (isEditing) {
+            BasicTextField(
+                value = editText,
+                onValueChange = { editText = it },
+                modifier = Modifier.weight(1f),
+                textStyle = typo.bodyMedium.copy(color = colors.textPrimary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        isEditing = false
+                        if (editText.isNotBlank() && editText != task.text) onEdit(editText)
+                    }
+                )
+            )
+        } else {
+            val textAlpha by animateFloatAsState(if (task.done) 0.5f else 1f, label = "textAlpha")
+            Text(
+                text = task.text,
+                modifier = Modifier.weight(1f).clickable { isEditing = true }.alpha(textAlpha),
+                style = typo.bodyMedium.copy(
+                    color = colors.textPrimary,
+                    textDecoration = if (task.done) TextDecoration.LineThrough else null
+                )
+            )
+        }
+        
+        // Priority icon
+        val priorityColor = when (task.priority) {
+            2 -> Color(0xFFFF5252) // High (Red)
+            1 -> Color(0xFFFFCA28) // Medium (Amber)
+            else -> colors.textMuted // Low (Muted)
+        }
+        Icon(
+            imageVector = if (task.priority > 0) Icons.Outlined.StarBorder else Icons.Outlined.Circle,
+            contentDescription = "Priority",
+            tint = priorityColor,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+    
+    // Display Due Date and Goal underneath if available
+    if (task.dueDate != null || task.linkedGoalId != null) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 40.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = if (task.done) Icons.Outlined.CheckCircle else Icons.Outlined.Circle,
-                    contentDescription = "Toggle",
-                    tint = if (task.done) colors.primary else colors.textMuted
-                )
+            if (task.dueDate != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(12.dp), tint = colors.textSecondary)
+                    Spacer(Modifier.width(4.dp))
+                    Text(task.dueDate, style = typo.caption.copy(color = colors.textSecondary))
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            
-            if (isEditing) {
-                BasicTextField(
-                    value = editText,
-                    onValueChange = { editText = it },
-                    modifier = Modifier.weight(1f),
-                    textStyle = typo.bodyMedium.copy(color = colors.textPrimary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            isEditing = false
-                            if (editText.isNotBlank() && editText != task.text) onEdit(editText)
-                        }
-                    )
-                )
-            } else {
-                Text(
-                    text = task.text,
-                    modifier = Modifier.weight(1f).clickable { isEditing = true },
-                    style = typo.bodyMedium.copy(
-                        color = if (task.done) colors.textMuted else colors.textPrimary,
-                        textDecoration = if (task.done) TextDecoration.LineThrough else null
-                    )
-                )
+            if (task.dueDate != null && task.linkedGoalId != null) {
+                Spacer(Modifier.width(12.dp))
             }
-            
-            // Star priority icon (placeholder for now)
-            IconButton(onClick = {}, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = Icons.Outlined.StarBorder,
-                    contentDescription = "Priority",
-                    tint = colors.textMuted
-                )
+            if (task.linkedGoalId != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(12.dp), tint = colors.primary)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Goal Linked", style = typo.caption.copy(color = colors.primary))
+                }
             }
         }
     }
@@ -699,88 +828,153 @@ fun TaskRow(
 @Composable
 fun AddTaskRow(
     activeGoals: List<Goal>,
-    onAdd: (String, String?) -> Unit, 
+    onAdd: (String, String?, Int, String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
-    val isNeum = LocalIsNeumorphic.current
     
     var text by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
     var selectedGoal by remember { mutableStateOf<Goal?>(null) }
+    var priority by remember { mutableStateOf(0) }
+    var dueDate by remember { mutableStateOf<String?>(null) }
+
+    val calendar = java.util.Calendar.getInstance()
+    val datePickerDialog = android.app.DatePickerDialog(
+        context,
+        { _, year, month, dayOfMonth ->
+            val m = (month + 1).toString().padStart(2, '0')
+            val d = dayOfMonth.toString().padStart(2, '0')
+            dueDate = "$year-$m-$d"
+        },
+        calendar.get(java.util.Calendar.YEAR),
+        calendar.get(java.util.Calendar.MONTH),
+        calendar.get(java.util.Calendar.DAY_OF_MONTH)
+    )
     
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (isNeum)
-                    Modifier.neumorphicInset(Radius.md)
-                else
-                    Modifier
-                        .clip(RoundedCornerShape(Radius.md))
-                        .background(colors.surface)
-                        .border(1.dp, colors.outline.copy(alpha = 0.3f), RoundedCornerShape(Radius.md))
-            )
-            .padding(horizontal = Spacing.md, vertical = Spacing.md)
+            .padding(vertical = Spacing.sm)
     ) {
-        BasicTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier.fillMaxWidth(),
-            textStyle = typo.bodyMedium.copy(color = colors.textPrimary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(
-                onDone = {
-                    if (text.isNotBlank()) {
-                        onAdd(text, selectedGoal?.id)
-                        text = ""
-                        selectedGoal = null
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = "Add Task",
+                tint = colors.primary,
+                modifier = Modifier.size(24.dp).padding(start = 4.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.weight(1f),
+                textStyle = typo.bodyMedium.copy(color = colors.textPrimary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (text.isNotBlank()) {
+                            onAdd(text, selectedGoal?.id, priority, dueDate)
+                            text = ""
+                            selectedGoal = null
+                            priority = 0
+                            dueDate = null
+                        }
                     }
+                ),
+                decorationBox = { innerTextField ->
+                    if (text.isEmpty()) {
+                        Text("Add a new task...", style = typo.bodyMedium.copy(color = colors.textMuted))
+                    }
+                    innerTextField()
                 }
-            ),
-            decorationBox = { innerTextField ->
-                if (text.isEmpty()) {
-                    Text("Add a task...", style = typo.bodyMedium.copy(color = colors.textMuted))
-                }
-                innerTextField()
-            }
-        )
+            )
+        }
 
-        if (text.isNotBlank() && activeGoals.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Box {
+        if (text.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 36.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Priority Button
+                val pColor = when(priority) {
+                    2 -> Color(0xFFFF5252)
+                    1 -> Color(0xFFFFCA28)
+                    else -> colors.textMuted
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(pColor.copy(alpha = 0.1f))
+                        .clickable { priority = (priority + 1) % 3 }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(if (priority > 0) Icons.Outlined.StarBorder else Icons.Outlined.Circle, contentDescription = null, modifier = Modifier.size(14.dp), tint = pColor)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = when(priority) { 2 -> "High"; 1 -> "Medium"; else -> "Low" },
+                        style = typo.caption.copy(color = pColor, fontWeight = FontWeight.Medium)
+                    )
+                }
+
+                // Due Date Button
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.surfaceHigh)
-                        .clickable { expanded = true }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clickable { datePickerDialog.show() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.primary)
+                    Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.textPrimary)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = selectedGoal?.label ?: "Link Goal",
-                        style = typo.caption.copy(color = colors.primary)
+                        text = dueDate ?: "Due Date",
+                        style = typo.caption.copy(color = colors.textPrimary, fontWeight = FontWeight.Medium)
                     )
-                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.primary)
                 }
 
-                DropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false },
-                    modifier = Modifier.background(colors.surface)
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("None", color = colors.textPrimary) },
-                        onClick = { selectedGoal = null; expanded = false }
-                    )
-                    activeGoals.forEach { goal ->
-                        DropdownMenuItem(
-                            text = { Text(goal.label, color = colors.textPrimary) },
-                            onClick = { selectedGoal = goal; expanded = false }
-                        )
+                // Goal Button (if goals exist)
+                if (activeGoals.isNotEmpty()) {
+                    Box {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(colors.primary.copy(alpha = 0.1f))
+                                .clickable { expanded = true }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.primary)
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = selectedGoal?.label ?: "Goal",
+                                style = typo.caption.copy(color = colors.primary, fontWeight = FontWeight.Medium),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 80.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false },
+                            modifier = Modifier.background(colors.surface)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("None", color = colors.textPrimary) },
+                                onClick = { selectedGoal = null; expanded = false }
+                            )
+                            activeGoals.forEach { goal ->
+                                DropdownMenuItem(
+                                    text = { Text(goal.label, color = colors.textPrimary) },
+                                    onClick = { selectedGoal = goal; expanded = false }
+                                )
+                            }
+                        }
                     }
                 }
             }
