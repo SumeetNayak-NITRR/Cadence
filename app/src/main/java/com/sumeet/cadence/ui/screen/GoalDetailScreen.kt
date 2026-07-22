@@ -82,6 +82,9 @@ fun GoalDetailScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { viewModel.generateRawTestingData() }) {
+                        Text("🧪", fontSize = 18.sp)
+                    }
                     IconButton(onClick = { showMenu = true }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = "More Options", tint = colors.textPrimary)
                     }
@@ -146,8 +149,8 @@ fun GoalDetailScreen(
                 ) {
                     WhatsLeftCard(
                         modifier = Modifier.weight(1f),
-                        tasks = uiState.tasks,
-                        onToggleTask = { viewModel.toggleTask(it) }
+                        childGoals = uiState.childGoals,
+                        onClickChild = { childId -> navController.navigate("goalDetail/$childId") }
                     )
                     DistractionCostCard(
                         modifier = Modifier.weight(1f),
@@ -164,19 +167,19 @@ fun GoalDetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("MILESTONES", style = typo.labelMedium.copy(color = colors.textSecondary))
-                    TextButton(onClick = { /* Show add dialog or sheet */ }) {
-                        Icon(Icons.Default.Add, contentDescription = "Add", modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add")
+                    val childTitle = when(goal.type) {
+                        "northstar" -> "MILESTONES"
+                        "outcome" -> "DAILY HABITS"
+                        else -> "SUB-GOALS"
                     }
+                    Text(childTitle, style = typo.labelMedium.copy(color = colors.textSecondary))
                 }
             }
 
-            items(uiState.tasks, key = { it.id }) { task ->
-                MilestoneRow(
-                    task = task,
-                    onToggle = { viewModel.toggleTask(task.id) }
+            items(uiState.childGoals, key = { it.id }) { child ->
+                ChildGoalRow(
+                    goal = child,
+                    onClick = { navController.navigate("goalDetail/${child.id}") }
                 )
             }
         }
@@ -629,13 +632,13 @@ fun GoalBarChart(weeklyHistory: List<com.sumeet.cadence.ui.viewmodel.WeeklyStats
 @Composable
 fun WhatsLeftCard(
     modifier: Modifier = Modifier,
-    tasks: List<Task>,
-    onToggleTask: (String) -> Unit
+    childGoals: List<Goal>,
+    onClickChild: (String) -> Unit
 ) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
     
-    val incomplete = tasks.filter { !it.done }.take(2)
+    val incomplete = childGoals.filter { (it.currentValue ?: 0.0) < (it.targetValue ?: 100.0) }.take(2)
     
     Box(
         modifier = modifier
@@ -644,19 +647,19 @@ fun WhatsLeftCard(
             .padding(16.dp)
     ) {
         Column {
-            Text("WHAT'S LEFT TO DO", style = typo.caption.copy(color = colors.textSecondary))
+            Text("NEXT STEP", style = typo.caption.copy(color = colors.textSecondary))
             Spacer(modifier = Modifier.height(12.dp))
             if (incomplete.isEmpty()) {
-                Text("All milestones completed!", style = typo.bodyMedium.copy(color = colors.textPrimary))
+                Text("All steps completed!", style = typo.bodyMedium.copy(color = colors.textPrimary))
             } else {
-                incomplete.forEach { task ->
+                incomplete.forEach { child ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { onToggleTask(task.id) }.padding(vertical = 4.dp)
+                        modifier = Modifier.clickable { onClickChild(child.id) }.padding(vertical = 4.dp)
                     ) {
                         Icon(Icons.Outlined.Circle, contentDescription = "Todo", modifier = Modifier.size(16.dp), tint = colors.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(task.text, style = typo.bodyMedium.copy(color = colors.textPrimary))
+                        Text(child.label, style = typo.bodyMedium.copy(color = colors.textPrimary))
                     }
                 }
             }
@@ -701,35 +704,37 @@ fun DistractionCostCard(
 }
 
 @Composable
-fun MilestoneRow(task: Task, onToggle: () -> Unit) {
+fun ChildGoalRow(goal: Goal, onClick: () -> Unit) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
     
+    val isDone = (goal.currentValue ?: 0.0) >= (goal.targetValue ?: 100.0)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onToggle() }
+            .clickable { onClick() }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = if (task.done) Icons.Outlined.CheckCircle else Icons.Outlined.Circle,
-            contentDescription = "Toggle",
-            tint = if (task.done) colors.textSecondary else colors.primary,
+            imageVector = if (isDone) Icons.Outlined.CheckCircle else Icons.Outlined.Circle,
+            contentDescription = "Status",
+            tint = if (isDone) colors.textSecondary else colors.primary,
             modifier = Modifier.size(24.dp)
         )
         Spacer(modifier = Modifier.width(16.dp))
         Text(
-            text = task.text,
+            text = goal.label,
             style = typo.bodyLarge.copy(
-                color = if (task.done) colors.textSecondary else colors.textPrimary,
-                textDecoration = if (task.done) TextDecoration.LineThrough else null
+                color = if (isDone) colors.textSecondary else colors.textPrimary,
+                textDecoration = if (isDone) TextDecoration.LineThrough else null
             ),
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = if (task.done) "Done" else "Now",
-            style = typo.caption.copy(color = if (task.done) colors.textSecondary else colors.primary)
+            text = if (isDone) "Done" else "View",
+            style = typo.caption.copy(color = if (isDone) colors.textSecondary else colors.primary)
         )
     }
 }

@@ -340,4 +340,124 @@ class HomeViewModel @Inject constructor(
             } catch (_: Exception) {}
         }
     }
+
+    // ─── Timetable Injection ──────────────────────────────────────────────────
+    
+    fun injectUserTimetable() {
+        viewModelScope.launch {
+            // First clear existing blocks
+            _uiState.value.allBlocks.forEach { block ->
+                routineRepo.deleteBlock(block.id)
+            }
+
+            val blocksToInsert = mutableListOf<RoutineBlock>()
+
+            fun add(label: String, start: String, end: String, category: String, day: Int) {
+                blocksToInsert.add(RoutineBlock(
+                    label = label,
+                    startTime = start,
+                    endTime = end,
+                    category = category,
+                    days = listOf(day),
+                    sortOrder = toMinutes(start)
+                ))
+            }
+
+            // MONDAY (1)
+            add("Wake Up + Sunlight", "06:45", "07:15", "health", 1)
+            add("Breakfast", "07:15", "07:45", "health", 1)
+            add("Journal + Plan the Day", "07:45", "08:00", "personal", 1)
+            add("Travel / Revision", "08:00", "09:00", "learning", 1)
+            add("College Classes", "09:00", "12:20", "work", 1)
+            add("Lunch", "12:20", "13:00", "health", 1)
+            add("College Classes", "13:00", "15:50", "work", 1)
+            add("Travel + Snack", "15:50", "16:30", "rest", 1)
+            add("Football", "17:00", "18:30", "health", 1)
+            add("Dinner", "19:00", "19:30", "health", 1)
+            add("SQL (Primary Focus)", "19:30", "21:00", "learning", 1)
+            add("GATE Preparation", "21:00", "21:30", "learning", 1)
+            add("Communication Skills", "21:30", "21:50", "learning", 1)
+            add("Python Practice", "21:50", "22:10", "learning", 1)
+            add("Journal + Planning", "22:10", "22:30", "personal", 1)
+
+            // TUESDAY (2)
+            add("Wake Up", "06:45", "07:15", "health", 2)
+            add("Breakfast + Journal", "07:15", "08:00", "health", 2)
+            add("Travel / Revision", "08:00", "09:30", "learning", 2)
+            add("College", "09:50", "12:20", "work", 2)
+            add("Lunch", "12:20", "13:00", "health", 2)
+            add("College", "14:10", "16:40", "work", 2)
+            add("Football", "17:00", "18:30", "health", 2)
+            add("SQL", "19:30", "21:00", "learning", 2)
+            add("GATE", "21:00", "21:30", "learning", 2)
+            add("Communication", "21:30", "21:50", "learning", 2)
+            add("Python Practice", "21:50", "22:10", "learning", 2)
+            add("Journal", "22:10", "22:30", "personal", 2)
+
+            // WEDNESDAY (3)
+            add("Wake Up", "06:45", "07:15", "health", 3)
+            add("Breakfast", "07:15", "08:00", "health", 3)
+            add("Revision / Travel", "08:00", "10:20", "learning", 3)
+            add("College", "10:40", "12:20", "work", 3)
+            add("Lunch", "12:20", "13:00", "health", 3)
+            add("College", "14:10", "17:30", "work", 3)
+            add("Football", "17:45", "19:00", "health", 3)
+            add("SQL", "19:30", "21:00", "learning", 3)
+            add("GATE", "21:00", "21:30", "learning", 3)
+            add("Communication", "21:30", "21:50", "learning", 3)
+            add("Python", "21:50", "22:10", "learning", 3)
+            add("Journal", "22:10", "22:30", "personal", 3)
+
+            // THURSDAY (4)
+            add("Wake Up", "06:45", "07:15", "health", 4)
+            add("Morning Routine", "07:15", "08:00", "health", 4)
+            add("Revision", "08:00", "09:30", "learning", 4)
+            add("College", "09:50", "11:30", "work", 4)
+            add("Lunch", "12:20", "13:00", "health", 4)
+            add("College", "14:10", "16:40", "work", 4)
+            add("Football", "17:00", "18:30", "health", 4)
+            add("SQL", "19:30", "21:00", "learning", 4)
+            add("GATE", "21:00", "21:30", "learning", 4)
+            add("Communication", "21:30", "21:50", "learning", 4)
+            add("Python", "21:50", "22:10", "learning", 4)
+            add("Journal", "22:10", "22:30", "personal", 4)
+
+            // FRIDAY (5)
+            add("Wake Up", "06:45", "07:15", "health", 5)
+            add("Morning Routine", "07:15", "08:00", "health", 5)
+            add("Revision", "08:00", "10:20", "learning", 5)
+            add("College", "10:40", "12:20", "work", 5)
+            add("Lunch", "12:20", "13:00", "health", 5)
+            add("College", "14:10", "17:30", "work", 5)
+            add("Football / Match", "17:30", "19:00", "health", 5)
+            add("SQL Revision", "19:30", "21:00", "learning", 5)
+            add("GATE Revision", "21:00", "21:30", "learning", 5)
+            add("Communication", "21:30", "21:50", "learning", 5)
+            add("Python", "21:50", "22:10", "learning", 5)
+            add("Weekly Reflection", "22:10", "22:30", "personal", 5)
+
+            // SATURDAY (6)
+            add("Morning Routine", "07:00", "08:00", "health", 6)
+            add("SQL", "08:00", "10:00", "learning", 6)
+            add("GATE", "10:15", "11:00", "learning", 6)
+            add("Communication", "11:00", "11:30", "learning", 6)
+            add("Free Block", "13:00", "17:00", "rest", 6)
+            add("Football", "17:00", "19:00", "health", 6)
+            add("Python Practice", "20:00", "21:00", "learning", 6)
+            add("Journal", "21:00", "21:30", "personal", 6)
+
+            // SUNDAY (7)
+            add("Weekly Planning", "07:30", "08:30", "personal", 7)
+            add("SQL Revision", "08:30", "10:30", "learning", 7)
+            add("GATE Revision", "11:00", "12:00", "learning", 7)
+            add("Football", "17:00", "19:00", "health", 7)
+            add("Communication", "20:00", "20:30", "learning", 7)
+            add("Weekly Journal", "20:30", "21:00", "personal", 7)
+            add("Relax", "21:00", "22:00", "rest", 7)
+
+            blocksToInsert.forEach { block ->
+                routineRepo.addBlock(block)
+            }
+        }
+    }
 }

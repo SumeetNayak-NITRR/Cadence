@@ -24,7 +24,7 @@ import javax.inject.Inject
 data class GoalDetailUiState(
     val isLoading: Boolean = true,
     val goal: Goal? = null,
-    val tasks: List<Task> = emptyList(),
+    val childGoals: List<Goal> = emptyList(),
     val totalHoursInvested: Double = 0.0,
     val hoursThisWeek: Double = 0.0,
     val hoursLastWeek: Double = 0.0,
@@ -52,7 +52,6 @@ data class WeeklyStats(
 class GoalDetailViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val goalRepo: GoalRepository,
-    private val taskRepo: TaskRepository,
     private val routineRepo: RoutineRepository,
     private val prefs: AppPreferences
 ) : ViewModel() {
@@ -68,26 +67,23 @@ class GoalDetailViewModel @Inject constructor(
 
     private fun loadData() {
         viewModelScope.launch {
-            // Load Goal
-            goalRepo.getActiveGoalsFlow().collect { goals ->
-                val goal = goals.find { it.id == goalId }
-                _uiState.update { it.copy(goal = goal) }
-                if (goal != null) {
-                    calculateMetrics(goal)
-                }
-            }
-        }
-
-        // Load Tasks (Milestones)
-        viewModelScope.launch {
-            taskRepo.getTasksForGoal(goalId).collect { tasks ->
-                val completed = tasks.count { it.done }
+            // Load Goal and Child Goals
+            goalRepo.getActiveGoalsFlow().collect { allGoals ->
+                val goal = allGoals.find { it.id == goalId }
+                val childGoals = allGoals.filter { it.parentId == goalId }
+                
+                val completedChildren = childGoals.count { (it.currentValue ?: 0.0) >= (it.targetValue ?: 100.0) }
+                
                 _uiState.update { 
                     it.copy(
-                        tasks = tasks,
-                        milestonesCompleted = completed,
-                        milestonesTotal = tasks.size
-                    )
+                        goal = goal,
+                        childGoals = childGoals,
+                        milestonesCompleted = completedChildren,
+                        milestonesTotal = childGoals.size
+                    ) 
+                }
+                if (goal != null) {
+                    calculateMetrics(goal)
                 }
             }
         }
@@ -243,20 +239,48 @@ class GoalDetailViewModel @Inject constructor(
         return 0.0
     }
     
-    fun addTask(text: String) {
-        val task = Task(
-            text = text,
-            dateKey = todayDateKey(),
-            done = false,
-            linkedGoalId = goalId
-        )
-        viewModelScope.launch { taskRepo.addTask(task) }
-    }
+    fun generateRawTestingData() {
+        val currentGoal = _uiState.value.goal ?: return
+        viewModelScope.launch {
+            // Generate a fake child goal (Milestone or Habit depending on type)
+            val newType = if (currentGoal.type == "northstar") "outcome" else "focus"
+            val newChild = Goal(
+                id = java.util.UUID.randomUUID().toString(),
+                label = "Test $newType for ${currentGoal.label}",
+                type = newType,
+                parentId = currentGoal.id,
+                targetValue = 100.0,
+                currentValue = (0..99).random().toDouble(),
+                active = true,
+                createdAt = Instant.now().toString(),
+                updatedAt = Instant.now().toString()
+            )
+            goalRepo.addGoal(newChild)
 
-    fun toggleTask(taskId: String) {
-        val task = _uiState.value.tasks.find { it.id == taskId } ?: return
-        viewModelScope.launch { 
-            taskRepo.toggleTask(taskId, !task.done) 
+            // Generate some fake activity logs over the last 8 weeks
+            val today = LocalDate.now()
+            for (i in 0..50) {
+                // Random day between today and 56 days ago (8 weeks)
+                val daysAgo = (0..56).random().toLong()
+                val logDate = today.minusDays(daysAgo)
+                val formatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME
+                val completedAt = logDate.atTime(14, 0).format(formatter) // 2 PM
+                
+                val duration = (15..120).random() // 15 mins to 2 hours
+                
+                val log = com.sumeet.cadence.data.model.ActivityLog(
+                    blockId = "fake_block_$i",
+                    dateKey = logDate.toString(),
+                    status = "done",
+                    durationMin = duration,
+                    completedAt = completedAt,
+                    category = currentGoal.category ?: "Test",
+                    linkedGoalId = currentGoal.id
+                )
+                routineRepo.logActivity(log)
+            }
+            // Trigger a reload
+            loadData()
         }
     }
 

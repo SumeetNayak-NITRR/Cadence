@@ -132,12 +132,23 @@ fun AppBottomNavigation(
                         .weight(1f)
                         .fillMaxHeight()
                         .clickable {
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                            if (currentRoute != tab.route) {
+                                navController.navigate(tab.route) {
+                                    if (tab.route == Screen.Home.route) {
+                                        // If going Home, just pop everything to the root
+                                        popUpTo(Screen.Home.route) {
+                                            inclusive = false
+                                        }
+                                        launchSingleTop = true
+                                    } else {
+                                        // For other tabs, use standard save/restore state
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
                                 }
-                                launchSingleTop = true
-                                restoreState    = true
                             }
                         }
                         .onGloballyPositioned { coords ->

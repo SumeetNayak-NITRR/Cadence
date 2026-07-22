@@ -112,6 +112,15 @@ fun HomeScreen(
             item {
                 HomeHeader(streak = uiState.streak, navController = navController)
             }
+            
+            // ─ Day Progress
+            item {
+                DayProgressDashboard(
+                    blocksDone = uiState.blocksDone,
+                    blocksTotal = uiState.blocksTotal,
+                    modifier = Modifier.padding(horizontal = Spacing.screen).padding(bottom = Spacing.lg)
+                )
+            }
 
             // ─ Permissions banner
             if (!hasPermissions) {
@@ -156,7 +165,8 @@ fun HomeScreen(
                         blockToComplete = it
                         showJournalSheet = true 
                     },
-                    onSkip = { viewModel.markBlockSkipped(it) }
+                    onSkip = { viewModel.markBlockSkipped(it) },
+                    onEmptyAction = { navController.navigate("goals") }
                 )
                 Spacer(Modifier.height(Spacing.xl))
                 AppDivider(modifier = Modifier.padding(horizontal = Spacing.screen))
@@ -220,13 +230,6 @@ fun HomeScreen(
                 )
             }
         }
-        
-        // DayProgressFooter at bottom above nav
-        DayProgressFooter(
-            blocksDone = uiState.blocksDone,
-            blocksTotal = uiState.blocksTotal,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp) // Leave space for bottom nav
-        )
         
         // ─ Micro-Journal Bottom Sheet
         if (showJournalSheet && blockToComplete != null) {
@@ -336,6 +339,36 @@ private fun HomeHeader(streak: Int, navController: NavController) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Day Progress Dashboard
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun DayProgressDashboard(blocksDone: Int, blocksTotal: Int, modifier: Modifier = Modifier) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    
+    val progress = if (blocksTotal > 0) blocksDone.toFloat() / blocksTotal.toFloat() else 0f
+    
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Day Progress", style = typo.labelMedium.copy(color = colors.textSecondary))
+                Text("$blocksDone of $blocksTotal", style = typo.labelMedium.copy(color = colors.primary, fontWeight = FontWeight.Bold))
+            }
+            Spacer(Modifier.height(8.dp))
+            AppProgressBar(progress = progress, color = colors.primary)
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Current Block Card
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -348,7 +381,8 @@ fun CurrentBlockCard(
     onPausePomo: () -> Unit,
     onResetPomo: () -> Unit,
     onDone: (RoutineBlock) -> Unit,
-    onSkip: (RoutineBlock) -> Unit
+    onSkip: (RoutineBlock) -> Unit,
+    onEmptyAction: () -> Unit
 ) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
@@ -386,16 +420,37 @@ fun CurrentBlockCard(
         ) {
             if (block == null) {
                 // Empty state
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xl)) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally, 
+                    modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xl)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckCircle, 
+                        contentDescription = null, 
+                        tint = colors.primary, 
+                        modifier = Modifier.size(48.dp)
+                    )
+                    Spacer(Modifier.height(Spacing.md))
                     Text(
-                        "No active block",
+                        "No Active Block",
                         style = typo.headingMedium.copy(color = colors.textPrimary)
                     )
-                    Spacer(Modifier.height(Spacing.sm))
+                    Spacer(Modifier.height(Spacing.xs))
                     Text(
-                        "Free time — enjoy it",
-                        style = typo.bodyMedium.copy(color = colors.textSecondary)
+                        "You're in free time. Enjoy it, or jump straight into your goals.",
+                        style = typo.bodyMedium.copy(color = colors.textSecondary, textAlign = TextAlign.Center),
+                        modifier = Modifier.padding(horizontal = Spacing.lg)
                     )
+                    Spacer(Modifier.height(Spacing.lg))
+                    Button(
+                        onClick = onEmptyAction,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+                        shape = RoundedCornerShape(Radius.full)
+                    ) {
+                        Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("View Goals", style = typo.labelLarge)
+                    }
                 }
             } else {
                 Column {
@@ -733,48 +788,7 @@ fun AddTaskRow(
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Day Progress Footer
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-fun DayProgressFooter(blocksDone: Int, blocksTotal: Int, modifier: Modifier = Modifier) {
-    val colors = LocalAppColors.current
-    val typo = LocalAppTypography.current
-    val isNeum = LocalIsNeumorphic.current
-    
-    val progress = if (blocksTotal > 0) blocksDone.toFloat() / blocksTotal.toFloat() else 0f
-    
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.screen)
-            .then(
-                if (isNeum)
-                    Modifier.neumorphicSurface(Radius.full)
-                else
-                    Modifier
-                        .clip(RoundedCornerShape(Radius.full))
-                        .background(colors.surface)
-                        .border(0.5.dp, colors.outline, RoundedCornerShape(Radius.full))
-            )
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("Day Progress", style = typo.labelLarge.copy(color = colors.textPrimary))
-            Spacer(Modifier.width(16.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                AppProgressBar(progress = progress, color = colors.primary)
-            }
-            Spacer(Modifier.width(16.dp))
-            Text("$blocksDone/$blocksTotal", style = typo.monoNumbers.copy(color = colors.textSecondary))
-        }
-    }
-}
+// Removed DayProgressFooter
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Micro-Journal Bottom Sheet

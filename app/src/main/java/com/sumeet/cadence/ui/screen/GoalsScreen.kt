@@ -1,10 +1,8 @@
 package com.sumeet.cadence.ui.screen
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,39 +19,70 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sumeet.cadence.data.model.Goal
-import com.sumeet.cadence.ui.component.AppCard
 import com.sumeet.cadence.ui.theme.*
 import com.sumeet.cadence.ui.viewmodel.GoalsViewModel
 import com.sumeet.cadence.ui.viewmodel.NorthStarNode
 
-// ─── Display constants (internal types stay the same in DB) ──────────────────
-private fun typeLabel(type: String) = when (type) {
-    "northstar" -> "Big Goal"
-    "outcome"   -> "Milestone"
-    "focus"     -> "Daily Habit"
-    else        -> type
+// ─── Data structures for Roadmap Tree ───────────────────────────────────────
+
+data class TreeRowItem(
+    val goal: Goal,
+    val level: Int,           // 0: Big Goal, 1: Milestone, 2: Habit
+    val hasChildren: Boolean, // To draw a downward spine from this node
+    val isLastChild: Boolean, // Whether this is the last child of its parent
+    val activeSpines: List<Boolean> // Spines from ancestors that pass completely through this row
+)
+
+private fun flattenTree(northStars: List<NorthStarNode>): List<TreeRowItem> {
+    val result = mutableListOf<TreeRowItem>()
+    
+    northStars.forEach { ns ->
+        val nsHasChildren = ns.outcomes.isNotEmpty()
+        result.add(TreeRowItem(ns.goal, 0, nsHasChildren, true, emptyList()))
+        
+        val numOut = ns.outcomes.size
+        ns.outcomes.forEachIndexed { outIdx, out ->
+            val outIsLast = outIdx == numOut - 1
+            val outHasChildren = out.focuses.isNotEmpty()
+            val spine0Active = !outIsLast
+            result.add(TreeRowItem(out.goal, 1, outHasChildren, outIsLast, listOf(spine0Active)))
+            
+            val numFoc = out.focuses.size
+            out.focuses.forEachIndexed { focIdx, foc ->
+                val focIsLast = focIdx == numFoc - 1
+                val spine1Active = !focIsLast
+                result.add(TreeRowItem(foc.goal, 2, false, focIsLast, listOf(spine0Active, spine1Active)))
+            }
+        }
+    }
+    return result
 }
-private fun typeEmoji(type: String) = when (type) {
-    "northstar" -> "🎯"
-    "outcome"   -> "🏁"
-    "focus"     -> "🔁"
-    else        -> "•"
-}
+
+// ─── Display constants ───────────────────────────────────────────────────────
 private fun typeTint(type: String, primary: Color) = when (type) {
     "northstar" -> primary
     "outcome"   -> Color(0xFF9B7FE8)
     "focus"     -> Color(0xFF4CAF8A)
     else        -> primary
+}
+private fun calculateProgress(goal: Goal): Float {
+    val current = goal.currentValue ?: 0.0
+    val target = goal.targetValue ?: 100.0
+    return if (target > 0) (current / target).toFloat().coerceIn(0f, 1f) else 0f
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -72,13 +101,22 @@ fun GoalsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     var showAddSheet by remember { mutableStateOf(false) }
+    var addSheetInitialType by remember { mutableStateOf<String?>(null) }
+    var addSheetInitialParent by remember { mutableStateOf<String?>(null) }
+    
     var logProgressGoal by remember { mutableStateOf<Goal?>(null) }
+
+    val treeItems = remember(uiState.northStars) { flattenTree(uiState.northStars) }
 
     Scaffold(
         containerColor = colors.background,
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { showAddSheet = true },
+                onClick = { 
+                    addSheetInitialType = null
+                    addSheetInitialParent = null
+                    showAddSheet = true 
+                },
                 containerColor = colors.primary,
                 contentColor = colors.surface,
                 shape = CircleShape
@@ -92,7 +130,7 @@ fun GoalsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // ── Header ───────────────────────────────────────────────────────
+            // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -104,7 +142,7 @@ fun GoalsScreen(
                 }
                 Spacer(Modifier.width(8.dp))
                 Column {
-                    Text("Goals", style = typo.headingLarge.copy(color = colors.textPrimary))
+                    Text("Roadmap", style = typo.headingLarge.copy(color = colors.textPrimary))
                     Text(
                         text = "${uiState.rawGoals.count { it.active }} active goals",
                         style = typo.caption.copy(color = colors.textSecondary)
@@ -116,24 +154,29 @@ fun GoalsScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = colors.primary)
                 }
-            } else if (uiState.northStars.isEmpty()) {
+            } else if (treeItems.isEmpty()) {
                 GoalsEmptyState(onAddGoal = { showAddSheet = true })
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = Spacing.screen,
-                        end = Spacing.screen,
-                        bottom = 100.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        bottom = 120.dp
+                    )
                 ) {
-                    items(uiState.northStars) { nsNode ->
-                        BigGoalCard(
-                            node = nsNode,
+                    // Start padding for the very first node
+                    item { Spacer(Modifier.height(16.dp)) }
+                    
+                    items(treeItems) { item ->
+                        RoadmapNodeRow(
+                            item = item,
                             onGoalClick = onGoalClick,
                             onFocusNow = onFocusNow,
-                            onLogProgress = { logProgressGoal = it }
+                            onLogProgress = { logProgressGoal = it },
+                            onAddChild = { type, parentId ->
+                                addSheetInitialType = type
+                                addSheetInitialParent = parentId
+                                showAddSheet = true
+                            }
                         )
                     }
                 }
@@ -141,10 +184,11 @@ fun GoalsScreen(
         }
     }
 
-    // ── Add Goal Bottom Sheet ─────────────────────────────────────────────────
     if (showAddSheet) {
         AddGoalBottomSheet(
             rawGoals = uiState.rawGoals,
+            initialType = addSheetInitialType,
+            initialParentId = addSheetInitialParent,
             onDismiss = { showAddSheet = false },
             onAdd = { title, type, parentId, target, category, startDate, targetDate, valueType, unit ->
                 viewModel.addGoal(title, type, parentId, target, category, startDate, targetDate, valueType, unit)
@@ -153,7 +197,6 @@ fun GoalsScreen(
         )
     }
 
-    // ── Log Progress Bottom Sheet ─────────────────────────────────────────────
     logProgressGoal?.let { goal ->
         LogProgressBottomSheet(
             goal = goal,
@@ -163,6 +206,313 @@ fun GoalsScreen(
                 logProgressGoal = null
             }
         )
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Roadmap Tree Row drawing
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun RoadmapNodeRow(
+    item: TreeRowItem,
+    onGoalClick: (String) -> Unit,
+    onFocusNow: (String) -> Unit,
+    onLogProgress: (Goal) -> Unit,
+    onAddChild: (type: String, parentId: String) -> Unit
+) {
+    val colors = LocalAppColors.current
+    val progress = calculateProgress(item.goal)
+    val isDone = progress >= 1f
+    
+    // Visual parameters
+    val startX = 36.dp
+    val indentStep = 32.dp
+    val lineThickness = 3.dp
+    val cornerRadius = 16.dp
+    
+    // We want the vertical center of the card to align with the horizontal lines.
+    // We'll estimate the center based on padding and card height.
+    // For simplicity, we assume the node "dot" or anchor is at a fixed Y from top.
+    val anchorY = when (item.level) {
+        0 -> 48.dp  // Big Goal card is taller
+        1 -> 42.dp  // Milestone
+        else -> 32.dp // Habit
+    }
+    
+    val tintColor = if (isDone) Color(0xFF4CAF50) else typeTint(item.goal.type, colors.primary)
+    val lineColor = colors.outline.copy(alpha = 0.3f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val sx = startX.toPx()
+                val step = indentStep.toPx()
+                val thick = lineThickness.toPx()
+                val radius = cornerRadius.toPx()
+                val cy = anchorY.toPx()
+                
+                // 1. Draw passing-through spines from ancestors
+                item.activeSpines.forEachIndexed { spineLvl, isActive ->
+                    if (isActive) {
+                        val px = sx + spineLvl * step
+                        drawLine(
+                            color = lineColor,
+                            start = Offset(px, 0f),
+                            end = Offset(px, size.height),
+                            strokeWidth = thick,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+                
+                val cx = sx + item.level * step
+                
+                // 2. Draw L-curve from parent spine (if level > 0)
+                if (item.level > 0) {
+                    val px = sx + (item.level - 1) * step
+                    // Vertical line down to the curve start
+                    drawLine(
+                        color = lineColor,
+                        start = Offset(px, 0f),
+                        end = Offset(px, cy - radius),
+                        strokeWidth = thick,
+                        cap = StrokeCap.Round
+                    )
+                    // The curved corner
+                    val path = Path().apply {
+                        moveTo(px, cy - radius)
+                        quadraticBezierTo(px, cy, px + radius, cy)
+                        lineTo(cx - 16.dp.toPx(), cy) // line up to the card
+                    }
+                    drawPath(path, lineColor, style = Stroke(thick))
+                }
+                
+                // 3. Draw downward spine for children (if has children)
+                if (item.hasChildren) {
+                    drawLine(
+                        color = lineColor,
+                        start = Offset(cx, cy),
+                        end = Offset(cx, size.height),
+                        strokeWidth = thick,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            .padding(
+                start = startX + (indentStep * item.level) - 16.dp, // -16dp to center the icon over the line
+                end = Spacing.screen,
+                bottom = if (item.level == 0) 24.dp else 12.dp
+            )
+    ) {
+        // Node Content
+        when (item.level) {
+            0 -> RoadmapBigGoalNode(item.goal, progress, tintColor, onGoalClick, onAddChild)
+            1 -> RoadmapMilestoneNode(item.goal, progress, tintColor, onGoalClick, onAddChild)
+            2 -> RoadmapHabitNode(item.goal, progress, tintColor, onGoalClick, onFocusNow, onLogProgress)
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Node Cards
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun RoadmapBigGoalNode(goal: Goal, progress: Float, color: Color, onClick: (String) -> Unit, onAddChild: (type: String, parentId: String) -> Unit) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    val isDone = progress >= 1f
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surfaceHigh)
+            .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .clickable { onClick(goal.id) }
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Node Icon with Progress Ring
+        Box(contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                progress = { 1f },
+                color = colors.outline.copy(alpha = 0.2f),
+                strokeWidth = 3.dp,
+                modifier = Modifier.size(56.dp)
+            )
+            val animProg by animateFloatAsState(progress, tween(800), label = "p")
+            CircularProgressIndicator(
+                progress = { animProg },
+                color = color,
+                strokeWidth = 3.dp,
+                modifier = Modifier.size(56.dp)
+            )
+            Box(
+                modifier = Modifier.size(44.dp).clip(CircleShape).background(color.copy(alpha = 0.1f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (isDone) "✅" else "🎯", fontSize = 20.sp)
+            }
+        }
+        
+        Spacer(Modifier.width(16.dp))
+        
+        Column(modifier = Modifier.weight(1f)) {
+            Text("DESTINATION", style = typo.eyebrow.copy(color = color))
+            Text(goal.label, style = typo.headingMedium.copy(color = colors.textPrimary))
+            if (goal.targetDate != null) {
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(goal.targetDate, style = typo.caption.copy(color = colors.textSecondary))
+                }
+            }
+        }
+        
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${(progress * 100).toInt()}%", style = typo.bodyMedium.copy(color = color, fontWeight = FontWeight.Bold))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(color.copy(alpha = 0.1f))
+                    .clickable { onAddChild("outcome", goal.id) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "Add Milestone", tint = color, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoadmapMilestoneNode(goal: Goal, progress: Float, color: Color, onClick: (String) -> Unit, onAddChild: (type: String, parentId: String) -> Unit) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    val isDone = progress >= 1f
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.surface)
+            .border(1.dp, color.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+            .clickable { onClick(goal.id) }
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Node Icon
+        Box(contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                progress = { 1f },
+                color = colors.outline.copy(alpha = 0.2f),
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.size(40.dp)
+            )
+            val animProg by animateFloatAsState(progress, tween(800), label = "p2")
+            CircularProgressIndicator(
+                progress = { animProg },
+                color = color,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.size(40.dp)
+            )
+            Box(
+                modifier = Modifier.size(32.dp).clip(CircleShape).background(color.copy(alpha = 0.1f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (isDone) "✅" else "🏁", fontSize = 14.sp)
+            }
+        }
+        
+        Spacer(Modifier.width(12.dp))
+        
+        Column(modifier = Modifier.weight(1f)) {
+            Text("MILESTONE", style = typo.eyebrow.copy(color = color, fontSize = 9.sp))
+            Text(goal.label, style = typo.bodyMedium.copy(color = colors.textPrimary), maxLines = 2)
+        }
+        
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${(progress * 100).toInt()}%", style = typo.caption.copy(color = color, fontWeight = FontWeight.SemiBold))
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(color.copy(alpha = 0.1f))
+                    .clickable { onAddChild("focus", goal.id) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "Add Habit", tint = color, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoadmapHabitNode(
+    goal: Goal, 
+    progress: Float, 
+    color: Color, 
+    onClick: (String) -> Unit,
+    onFocusNow: (String) -> Unit,
+    onLogProgress: (Goal) -> Unit
+) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+    val isDone = progress >= 1f
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.surface.copy(alpha = 0.5f))
+            .border(1.dp, colors.outline.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+            .clickable { onClick(goal.id) }
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Small Node Dot
+        Box(
+            modifier = Modifier.size(16.dp).clip(CircleShape).background(if (isDone) color else colors.surface),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!isDone) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(color.copy(alpha = 0.5f)))
+            } else {
+                Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.surface, modifier = Modifier.size(10.dp))
+            }
+        }
+        
+        Spacer(Modifier.width(12.dp))
+        
+        Column(modifier = Modifier.weight(1f)) {
+            Text(goal.label, style = typo.bodyMedium.copy(color = colors.textPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Mini progress bar
+            val animProg by animateFloatAsState(progress, tween(600), label = "p3")
+            Spacer(Modifier.height(4.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth(0.5f).height(2.dp).clip(RoundedCornerShape(Radius.full)).background(colors.outline.copy(alpha = 0.2f))
+            ) {
+                Box(Modifier.fillMaxWidth(animProg).height(2.dp).clip(RoundedCornerShape(Radius.full)).background(color))
+            }
+        }
+        
+        // Actions
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(color.copy(alpha = 0.1f)).clickable { onLogProgress(goal) }.padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Text("+ Log", style = typo.caption.copy(color = color, fontWeight = FontWeight.SemiBold))
+            }
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(colors.primary).clickable { onFocusNow(goal.id) }.padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                Text("▶", style = typo.caption.copy(color = colors.surface, fontWeight = FontWeight.Bold))
+            }
+        }
     }
 }
 
@@ -181,40 +531,14 @@ private fun GoalsEmptyState(onAddGoal: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.padding(horizontal = 40.dp)
         ) {
-            Text("🎯", fontSize = 56.sp)
+            Text("🗺️", fontSize = 56.sp)
+            Text("Start Your Roadmap", style = typo.headingMedium.copy(color = colors.textPrimary), textAlign = TextAlign.Center)
             Text(
-                "Set your first Big Goal",
-                style = typo.headingMedium.copy(color = colors.textPrimary),
-                textAlign = TextAlign.Center
-            )
-            Text(
-                "What do you want to achieve? Start with the big picture — everything else flows from there.",
+                "Create a Big Goal to act as your destination, then build the milestones to get there.",
                 style = typo.bodyMedium.copy(color = colors.textSecondary),
                 textAlign = TextAlign.Center
             )
-
             Spacer(Modifier.height(8.dp))
-
-            // How it works hint
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.surface)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                listOf(
-                    "🎯 Big Goal — Your ambitious destination",
-                    "🏁 Milestone — Major checkpoints along the way",
-                    "🔁 Daily Habit — What you do every day to get there"
-                ).forEach { step ->
-                    Text(step, style = typo.bodyMedium.copy(color = colors.textPrimary))
-                }
-            }
-
-            Spacer(Modifier.height(4.dp))
-
             Button(
                 onClick = onAddGoal,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -223,375 +547,8 @@ private fun GoalsEmptyState(onAddGoal: () -> Unit) {
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null, tint = colors.surface)
                 Spacer(Modifier.width(8.dp))
-                Text("Add My First Goal", style = typo.labelLarge.copy(color = colors.surface, fontWeight = FontWeight.Bold))
+                Text("Add Destination", style = typo.labelLarge.copy(color = colors.surface, fontWeight = FontWeight.Bold))
             }
         }
     }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Big Goal Card (expandable)
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun BigGoalCard(
-    node: NorthStarNode,
-    onGoalClick: (String) -> Unit,
-    onFocusNow: (String) -> Unit,
-    onLogProgress: (Goal) -> Unit
-) {
-    val colors = LocalAppColors.current
-    val typo = LocalAppTypography.current
-    val goal = node.goal
-    val progress = calculateGoalProgress(goal)
-    val isDone = progress >= 1f
-    val tint = typeTint("northstar", colors.primary)
-
-    var expanded by remember { mutableStateOf(true) }
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(200),
-        label = "arrow"
-    )
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // ── Big Goal Header Card ─────────────────────────────────────────
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(if (expanded && node.outcomes.isNotEmpty()) 16.dp else 16.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(tint.copy(alpha = 0.15f), colors.surface)
-                    )
-                )
-                .border(1.dp, tint.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
-                .clickable { onGoalClick(goal.id) }
-                .padding(16.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Type badge
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(tint.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("🎯", fontSize = 20.sp)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "BIG GOAL",
-                            style = typo.eyebrow.copy(color = tint, letterSpacing = 0.5.sp)
-                        )
-                        Text(
-                            goal.label,
-                            style = typo.bodyLarge.copy(color = colors.textPrimary, fontWeight = FontWeight.SemiBold),
-                            maxLines = 2
-                        )
-                    }
-                    // Expand toggle
-                    if (node.outcomes.isNotEmpty()) {
-                        IconButton(onClick = { expanded = !expanded }) {
-                            Icon(
-                                Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = "Expand",
-                                tint = colors.textMuted,
-                                modifier = Modifier.rotate(arrowRotation)
-                            )
-                        }
-                    }
-                }
-
-                // Progress bar
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            "${node.outcomes.size} milestones",
-                            style = typo.caption.copy(color = colors.textSecondary)
-                        )
-                        Text(
-                            "${(progress * 100).toInt()}%",
-                            style = typo.monoNumbers.copy(color = if (isDone) Color(0xFF4CAF50) else tint)
-                        )
-                    }
-                    val animProg by animateFloatAsState(progress, tween(700), label = "prog")
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(6.dp)
-                            .clip(RoundedCornerShape(Radius.full))
-                            .background(colors.outline.copy(alpha = 0.2f))
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth(animProg).height(6.dp)
-                                .clip(RoundedCornerShape(Radius.full))
-                                .background(if (isDone) Color(0xFF4CAF50) else tint)
-                        )
-                    }
-                }
-
-                // Meta info row (category, deadline)
-                if (goal.category != null || goal.targetDate != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        goal.category?.let { cat ->
-                            MetaPill(text = cat, icon = Icons.Outlined.Label, color = tint)
-                        }
-                        goal.targetDate?.let { date ->
-                            MetaPill(text = "Due $date", icon = Icons.Outlined.CalendarToday, color = colors.textSecondary)
-                        }
-                    }
-                }
-            }
-        }
-
-        // ── Milestones (expandable) ───────────────────────────────────────
-        AnimatedVisibility(
-            visible = expanded && node.outcomes.isNotEmpty(),
-            enter = expandVertically(tween(250)),
-            exit = shrinkVertically(tween(250))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Spacer(Modifier.height(4.dp))
-                node.outcomes.forEach { outcomeNode ->
-                    MilestoneCard(
-                        node = outcomeNode,
-                        onGoalClick = onGoalClick,
-                        onFocusNow = onFocusNow,
-                        onLogProgress = onLogProgress
-                    )
-                }
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Milestone Card (expandable)
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun MilestoneCard(
-    node: com.sumeet.cadence.ui.viewmodel.OutcomeNode,
-    onGoalClick: (String) -> Unit,
-    onFocusNow: (String) -> Unit,
-    onLogProgress: (Goal) -> Unit
-) {
-    val colors = LocalAppColors.current
-    val typo = LocalAppTypography.current
-    val goal = node.goal
-    val progress = calculateGoalProgress(goal)
-    val isDone = progress >= 1f
-    val tint = typeTint("outcome", colors.primary)
-
-    var expanded by remember { mutableStateOf(false) }
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(200),
-        label = "mArrow"
-    )
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surface)
-                .border(1.dp, tint.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-                .clickable { onGoalClick(goal.id) }
-                .padding(14.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("🏁", fontSize = 18.sp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "MILESTONE",
-                            style = typo.eyebrow.copy(color = tint, fontSize = 9.sp)
-                        )
-                        Text(
-                            goal.label,
-                            style = typo.bodyMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.Medium),
-                            maxLines = 2
-                        )
-                    }
-                    Text(
-                        "${(progress * 100).toInt()}%",
-                        style = typo.monoNumbers.copy(
-                            color = if (isDone) Color(0xFF4CAF50) else tint,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    )
-                    if (node.focuses.isNotEmpty()) {
-                        Icon(
-                            Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(20.dp).rotate(arrowRotation).clickable { expanded = !expanded }
-                        )
-                    }
-                }
-
-                val animProg by animateFloatAsState(progress, tween(700), label = "mProg")
-                Box(
-                    modifier = Modifier.fillMaxWidth().height(4.dp)
-                        .clip(RoundedCornerShape(Radius.full))
-                        .background(colors.outline.copy(alpha = 0.2f))
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(animProg).height(4.dp)
-                            .clip(RoundedCornerShape(Radius.full))
-                            .background(if (isDone) Color(0xFF4CAF50) else tint)
-                    )
-                }
-
-                if (goal.targetDate != null) {
-                    MetaPill(
-                        text = "Due ${goal.targetDate}",
-                        icon = Icons.Outlined.CalendarToday,
-                        color = colors.textSecondary
-                    )
-                }
-            }
-        }
-
-        // ── Daily Habits ──────────────────────────────────────────────────
-        AnimatedVisibility(
-            visible = expanded && node.focuses.isNotEmpty(),
-            enter = expandVertically(tween(200)),
-            exit = shrinkVertically(tween(200))
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Spacer(Modifier.height(4.dp))
-                node.focuses.forEach { focusNode ->
-                    DailyHabitRow(
-                        goal = focusNode.goal,
-                        onGoalClick = onGoalClick,
-                        onFocusNow = onFocusNow,
-                        onLogProgress = onLogProgress
-                    )
-                }
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Daily Habit Row
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun DailyHabitRow(
-    goal: Goal,
-    onGoalClick: (String) -> Unit,
-    onFocusNow: (String) -> Unit,
-    onLogProgress: (Goal) -> Unit
-) {
-    val colors = LocalAppColors.current
-    val typo = LocalAppTypography.current
-    val progress = calculateGoalProgress(goal)
-    val isDone = progress >= 1f
-    val tint = typeTint("focus", colors.primary)
-
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = { onGoalClick(goal.id) }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("🔁", fontSize = 16.sp)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    goal.label,
-                    style = typo.bodyMedium.copy(color = colors.textPrimary),
-                    maxLines = 1
-                )
-                // mini progress bar
-                val animProg by animateFloatAsState(progress, tween(600), label = "fProg")
-                Box(
-                    modifier = Modifier.fillMaxWidth().height(3.dp)
-                        .clip(RoundedCornerShape(Radius.full))
-                        .background(colors.outline.copy(alpha = 0.2f))
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(animProg).height(3.dp)
-                            .clip(RoundedCornerShape(Radius.full))
-                            .background(if (isDone) Color(0xFF4CAF50) else tint)
-                    )
-                }
-            }
-
-            // Action buttons
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Log Progress button
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(tint.copy(alpha = 0.12f))
-                        .clickable { onLogProgress(goal) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text("+ Log", style = typo.caption.copy(color = tint, fontWeight = FontWeight.SemiBold))
-                }
-                // Focus Now button
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.primary)
-                        .clickable { onFocusNow(goal.id) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text("▶", style = typo.caption.copy(color = colors.surface, fontWeight = FontWeight.Bold))
-                }
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun MetaPill(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color) {
-    val typo = LocalAppTypography.current
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(Radius.full))
-            .background(color.copy(alpha = 0.1f))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(11.dp))
-        Text(text, style = typo.caption.copy(color = color, fontSize = 11.sp))
-    }
-}
-
-private fun calculateGoalProgress(goal: Goal): Float {
-    val current = goal.currentValue ?: 0.0
-    val target = goal.targetValue ?: 100.0
-    return if (target > 0) (current / target).toFloat().coerceIn(0f, 1f) else 0f
 }

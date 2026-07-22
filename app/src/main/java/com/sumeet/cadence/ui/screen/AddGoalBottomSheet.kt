@@ -78,6 +78,8 @@ private val VALUE_TYPES = listOf(
 @Composable
 fun AddGoalBottomSheet(
     rawGoals: List<Goal>,
+    initialType: String? = null,
+    initialParentId: String? = null,
     onDismiss: () -> Unit,
     onAdd: (
         title: String,
@@ -97,9 +99,9 @@ fun AddGoalBottomSheet(
 
     // Form state
     var title       by remember { mutableStateOf("") }
-    var selectedType by remember { mutableStateOf("northstar") }
+    var selectedType by remember { mutableStateOf(initialType ?: "northstar") }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
-    var selectedParentId by remember { mutableStateOf<String?>(null) }
+    var selectedParentId by remember { mutableStateOf<String?>(initialParentId) }
     var targetStr   by remember { mutableStateOf("") }
     var targetDate  by remember { mutableStateOf("") }
     var selectedValueType by remember { mutableStateOf("time") }

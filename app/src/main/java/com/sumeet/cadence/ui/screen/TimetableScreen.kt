@@ -75,14 +75,25 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
                     style = typo.headingLarge.copy(color = colors.textPrimary)
                 )
                 
-                // Add block button
-                IconButton(onClick = { 
-                    blockToEdit = null
-                    showBlockEditor = true 
-                }, modifier = Modifier
-                    .clip(RoundedCornerShape(Radius.full))
-                    .background(colors.surface)) {
-                    Icon(Icons.Default.Add, contentDescription = "Add Block", tint = colors.textPrimary)
+                Row {
+                    // Import schedule button
+                    IconButton(onClick = { viewModel.injectUserTimetable() }, modifier = Modifier
+                        .clip(RoundedCornerShape(Radius.full))
+                        .background(colors.surface)) {
+                        Icon(Icons.Default.Add, contentDescription = "Import Schedule", tint = colors.textPrimary) // Re-using add icon or change to something else
+                        Text("📥", fontSize = 16.sp) // Emoji override
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    
+                    // Add block button
+                    IconButton(onClick = { 
+                        blockToEdit = null
+                        showBlockEditor = true 
+                    }, modifier = Modifier
+                        .clip(RoundedCornerShape(Radius.full))
+                        .background(colors.surface)) {
+                        Icon(Icons.Default.Add, contentDescription = "Add Block", tint = colors.textPrimary)
+                    }
                 }
             }
             
