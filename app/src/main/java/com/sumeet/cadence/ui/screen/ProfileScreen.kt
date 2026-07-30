@@ -9,7 +9,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.animation.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,7 +22,7 @@ import android.content.Intent
 import android.provider.Settings
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,11 +40,15 @@ import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import kotlin.math.roundToInt
 
 @Composable
 fun ProfileScreen(
     navController: NavController,
-    viewModel: SettingsViewModel = hiltViewModel()
+    viewModel: SettingsViewModel = hiltViewModel(),
+    statsViewModel: com.sumeet.cadence.ui.viewmodel.StatsViewModel = hiltViewModel()
 ) {
     val colors    = LocalAppColors.current
     val typo      = LocalAppTypography.current
@@ -52,18 +58,23 @@ fun ProfileScreen(
     val soundEnabled         by viewModel.soundEnabled.collectAsStateWithLifecycle()
     val pomoLength           by viewModel.pomoLength.collectAsStateWithLifecycle()
     val themeMode            by viewModel.themeMode.collectAsStateWithLifecycle()
-    val strictModeEnabled    by viewModel.strictModeEnabled.collectAsStateWithLifecycle()
     val syncState            by viewModel.syncState.collectAsStateWithLifecycle()
+    val syncErrorMessage     by viewModel.syncErrorMessage.collectAsStateWithLifecycle()
     val lastSyncedAt         by viewModel.lastSyncedAt.collectAsStateWithLifecycle()
+    val strictModeEnabled    by viewModel.strictModeEnabled.collectAsStateWithLifecycle()
     val hasUsageStats        by viewModel.hasUsageStatsPermission.collectAsStateWithLifecycle()
+    val hasAccessibility     by viewModel.hasAccessibilityPermission.collectAsStateWithLifecycle()
     val hasOverlay           by viewModel.hasOverlayPermission.collectAsStateWithLifecycle()
     val hasNotification      by viewModel.hasNotificationPermission.collectAsStateWithLifecycle()
     val hasExactAlarm        by viewModel.hasExactAlarmPermission.collectAsStateWithLifecycle()
     val categories           by viewModel.categories.collectAsStateWithLifecycle()
+    val categoryColors       by viewModel.categoryColors.collectAsStateWithLifecycle()
+    val statsUiState         by statsViewModel.uiState.collectAsStateWithLifecycle()
     val context              = LocalContext.current
     val lifecycleOwner       = LocalLifecycleOwner.current
 
     var showCategoryManager by remember { mutableStateOf(false) }
+    var showAttendanceFolder by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -89,27 +100,61 @@ fun ProfileScreen(
         Spacer(Modifier.height(52.dp))
 
         // ── Avatar Section ────────────────────────────────────────────────────
-        Column(
-            modifier            = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            val userName = viewModel.userName ?: "Cadence User"
-            val userEmail = viewModel.userEmail ?: "Your personal rhythm"
-            Box(
-                modifier         = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(colors.primaryPale),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text  = userName.firstOrNull()?.uppercase() ?: "C",
-                    style = typo.headingLarge.copy(color = colors.primary, fontWeight = FontWeight.Bold)
+        val userName = viewModel.userName ?: "Cadence User"
+        val userEmail = viewModel.userEmail ?: "Your personal rhythm"
+        val initials = userName.split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .map { it.first().uppercase() }
+            .joinToString("")
+            .ifBlank { "C" }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            colors.primary.copy(alpha = if (colors.isDark) 0.08f else 0.06f),
+                            Color.Transparent
+                        )
+                    )
                 )
+                .padding(vertical = Spacing.xl),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier            = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Avatar with gradient background
+                Box(
+                    modifier = Modifier
+                        .size(80.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    colors.primary,
+                                    colors.primary.copy(alpha = 0.7f)
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text  = initials,
+                        style = typo.headingLarge.copy(
+                            color = colors.onPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Spacer(Modifier.height(Spacing.md))
+                Text(userName, style = typo.headingMedium.copy(color = colors.textPrimary, fontWeight = FontWeight.SemiBold))
+                Spacer(Modifier.height(2.dp))
+                Text(userEmail, style = typo.bodyMedium.copy(color = colors.textSecondary))
             }
-            Spacer(Modifier.height(Spacing.sm))
-            Text(userName, style = typo.headingMedium.copy(color = colors.textPrimary))
-            Text(userEmail, style = typo.bodyMedium.copy(color = colors.textSecondary))
         }
 
         Spacer(Modifier.height(Spacing.xl))
@@ -124,7 +169,7 @@ fun ProfileScreen(
                 colors   = colors, typo = typo,
                 onCheck  = { viewModel.setThemeMode(if (it) "dark" else "light") }
             )
-            Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
+            HorizontalDivider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
             ProfileActionRow(
                 label = "Manage Categories", 
                 icon = Icons.Outlined.Category, 
@@ -148,7 +193,7 @@ fun ProfileScreen(
                 onCheck  = { viewModel.setNotificationsEnabled(it) }
             )
             Spacer(Modifier.height(Spacing.md))
-            Divider(color = colors.outline, thickness = 0.5.dp)
+            HorizontalDivider(color = colors.outline, thickness = 0.5.dp)
             Spacer(Modifier.height(Spacing.md))
             ProfileToggleRow(
                 label    = "Sound Alerts",
@@ -188,18 +233,24 @@ fun ProfileScreen(
         // ── Permissions ────────────────────────────────────────────────────────
         EyebrowSection(label = "Permissions")
         AppCard(modifier = Modifier.padding(horizontal = Spacing.screen)) {
-            PermissionStatusRow("Usage Access", "Required for distraction detection", colors, typo, granted = hasUsageStats, onClick = {
+            PermissionStatusRow("Accessibility Service (Recommended)", "Instant distraction blocking & 0% battery drain", colors, typo, granted = hasAccessibility, onClick = {
+                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            })
+            HorizontalDivider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
+            PermissionStatusRow("Usage Access (Fallback)", "Required if Accessibility is off", colors, typo, granted = hasUsageStats, onClick = {
                 val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
             })
-            Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
+            HorizontalDivider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
             PermissionStatusRow("Display Over Apps", "Required for focus overlay", colors, typo, granted = hasOverlay, onClick = {
                 val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
             })
-            Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
+            HorizontalDivider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
             PermissionStatusRow("Notifications", "Required for block alerts", colors, typo, granted = hasNotification, onClick = {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && !hasNotification) {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -212,7 +263,7 @@ fun ProfileScreen(
             })
             
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
+                HorizontalDivider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
                 PermissionStatusRow("Alarms & Reminders", "Required for exact schedule alerts", colors, typo, granted = hasExactAlarm, onClick = {
                     val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -223,55 +274,85 @@ fun ProfileScreen(
 
         Spacer(Modifier.height(Spacing.md))
 
-        // ── Cloud Sync ────────────────────────────────────────────────────────
+        // ── Cloud Sync ────────────────────────────────────────────────────────────────────
         EyebrowSection(label = "Cloud Sync")
         AppCard(
             modifier = Modifier
                 .padding(horizontal = Spacing.screen)
                 .clickable { if (syncState != SyncState.SYNCING) viewModel.triggerSync() }
         ) {
+            // Status color bar
+            val syncColor = when (syncState) {
+                SyncState.SUCCESS -> colors.success
+                SyncState.ERROR   -> colors.danger
+                SyncState.SYNCING -> colors.primary
+                SyncState.IDLE    -> colors.textMuted
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // Left accent
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(Radius.full))
+                        .background(syncColor)
+                )
+                Spacer(Modifier.width(Spacing.md))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = when (syncState) {
                             SyncState.SYNCING -> "Syncing…"
-                            SyncState.SUCCESS -> "Synced"
-                            SyncState.ERROR   -> "Sync failed — tap to retry"
+                            SyncState.SUCCESS -> "✅ Synced"
+                            SyncState.ERROR   -> "⚠️ Sync failed — tap to retry"
                             SyncState.IDLE    -> "Tap to sync now"
                         },
                         style = typo.bodyMedium.copy(
                             color = when (syncState) {
-                                SyncState.ERROR   -> colors.warning
+                                SyncState.ERROR   -> colors.danger
                                 SyncState.SUCCESS -> colors.success
                                 else              -> colors.textPrimary
                             },
                             fontWeight = FontWeight.Medium
                         )
                     )
-                    if (lastSyncedAt != null && syncState != SyncState.SYNCING) {
-                        val timeStr = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(lastSyncedAt!!))
+                    Text(
+                        text = lastSyncedAt?.let { ts ->
+                            "Last synced: " + SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(ts))
+                        } ?: "Never synced",
+                        style = typo.caption.copy(color = colors.textMuted)
+                    )
+                    if (syncState == SyncState.ERROR && syncErrorMessage != null) {
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text  = "Last synced at $timeStr",
-                            style = typo.caption.copy(color = colors.textMuted)
+                            text = syncErrorMessage!!,
+                            style = typo.caption.copy(color = colors.danger)
                         )
                     }
                 }
                 if (syncState == SyncState.SYNCING) {
                     CircularProgressIndicator(
-                        modifier    = Modifier.size(18.dp),
+                        modifier    = Modifier.size(20.dp),
                         color       = colors.primary,
                         strokeWidth = 2.dp
                     )
                 } else {
-                    Icon(
-                        Icons.Outlined.Sync,
-                        contentDescription = "Sync",
-                        tint     = if (syncState == SyncState.ERROR) colors.warning else colors.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(syncColor.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Outlined.Sync,
+                            contentDescription = "Sync",
+                            tint     = syncColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
-            Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
+            HorizontalDivider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -279,7 +360,7 @@ fun ProfileScreen(
                     .padding(vertical = Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.Logout, contentDescription = "Sign Out", tint = colors.warning, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = "Sign Out", tint = colors.warning, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Spacing.sm))
                 Text("Sign Out", style = typo.bodyMedium.copy(color = colors.warning, fontWeight = FontWeight.Medium))
             }
@@ -293,13 +374,100 @@ fun ProfileScreen(
             ProfileActionRow(label = "Schedule", icon = Icons.Outlined.CalendarMonth, colors = colors, typo = typo) {
                 navController.navigate(Screen.Schedule.route)
             }
-            Divider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
+            HorizontalDivider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(vertical = Spacing.sm))
             ProfileActionRow(label = "Goals", icon = Icons.Outlined.Flag, colors = colors, typo = typo) {
                 navController.navigate(Screen.Goals.route)
             }
         }
 
         Spacer(Modifier.height(Spacing.xxl))
+        
+        // ── Class Attendance ────────────────────────────────────────────────────
+        if (statsUiState.classAttendance.isNotEmpty()) {
+            AppCard(modifier = Modifier.padding(horizontal = Spacing.screen)) {
+                ProfileActionRow(
+                    label = "Class Attendance", 
+                    icon = Icons.Outlined.School, 
+                    colors = colors, 
+                    typo = typo
+                ) {
+                    showAttendanceFolder = !showAttendanceFolder
+                }
+                
+                AnimatedVisibility(
+                    visible = showAttendanceFolder,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                    ) {
+                        HorizontalDivider(color = colors.outline, thickness = 0.5.dp, modifier = Modifier.padding(bottom = Spacing.md))
+                        statsUiState.classAttendance.forEachIndexed { index, stats ->
+                            val isWarning = stats.percentage < 75f
+                            val progressColor = if (isWarning) colors.danger else colors.primary
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stats.blockLabel,
+                                        style = typo.labelLarge.copy(color = colors.textPrimary)
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "${stats.totalAttended} / ${stats.totalScheduled} classes",
+                                            style = typo.caption.copy(color = colors.textSecondary)
+                                        )
+                                        Text(
+                                            text = "${stats.percentage.roundToInt()}%",
+                                            style = typo.labelMedium.copy(color = if (isWarning) colors.danger else colors.textPrimary)
+                                        )
+                                    }
+
+                                    Spacer(Modifier.height(8.dp))
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(Radius.full))
+                                            .background(colors.background)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(fraction = stats.percentage / 100f)
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(Radius.full))
+                                                .background(progressColor)
+                                        )
+                                    }
+                                }
+                            }
+                            
+                            if (index < statsUiState.classAttendance.lastIndex) {
+                                HorizontalDivider(
+                                    color = colors.outline, 
+                                    modifier = Modifier.padding(vertical = Spacing.md),
+                                    thickness = 0.5.dp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(Spacing.xxl))
+        }
 
         // ── Version footer ────────────────────────────────────────────────────
         Text(
@@ -315,9 +483,11 @@ fun ProfileScreen(
     if (showCategoryManager) {
         com.sumeet.cadence.ui.component.CategoryManagerSheet(
             categories = categories,
+            categoryColors = categoryColors,
             onDismiss = { showCategoryManager = false },
             onAddCategory = { viewModel.addCategory(it) },
-            onRemoveCategory = { viewModel.removeCategory(it) }
+            onRemoveCategory = { viewModel.removeCategory(it) },
+            onSetCategoryColor = { cat, hex -> viewModel.setCategoryColor(cat, hex) }
         )
     }
 }

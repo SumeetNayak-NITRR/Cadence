@@ -40,6 +40,29 @@ import kotlin.math.sin
 
 enum class PomoTab { FOCUS, SHORT_BREAK, LONG_BREAK }
 
+private val focusQuotes = listOf(
+    "Deep work is the superpower of the 21st century.",
+    "One hour of focused work beats eight hours of distraction.",
+    "Your future self is watching. Make it count.",
+    "Discipline is choosing between what you want now and what you want most.",
+    "The secret of getting ahead is getting started.",
+    "Small consistent actions compound into extraordinary results.",
+    "Protect your focus like it's your most valuable asset — because it is.",
+    "Excellence is not a destination, it's a continuous journey.",
+    "Do not wait. The time will never be just right.",
+    "Energy flows where attention goes.",
+    "Every minute of deep work is an investment in your future.",
+    "Turn off the noise. Turn on the focus.",
+    "The quality of your work depends on your undivided attention.",
+    "Progress, not perfection.",
+    "Hard things become easy with repetition.",
+    "Be here. Be present. Do the work.",
+    "Distraction is the enemy of depth.",
+    "Great things are done by a series of small things brought together.",
+    "You don't rise to the level of your goals; you fall to the level of your systems.",
+    "Win the morning, win the day."
+)
+
 @Composable
 fun FocusScreen(
     navController: NavController,
@@ -52,6 +75,8 @@ fun FocusScreen(
     val timeLeft  by FocusState.pomoTimeLeft.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableStateOf(PomoTab.FOCUS) }
+    // Track completed sessions this screen session (resets on recomposition, that's fine)
+    var completedSessions by remember { mutableIntStateOf(0) }
 
     val totalSeconds = when (activeTab) {
         PomoTab.FOCUS       -> 25 * 60
@@ -62,6 +87,13 @@ fun FocusScreen(
     val progress = (timeLeft.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
     val minutes  = timeLeft / 60
     val seconds  = timeLeft % 60
+
+    // Detect session completion (timeLeft hits 0 while running)
+    LaunchedEffect(timeLeft, isRunning) {
+        if (timeLeft == 0 && activeTab == PomoTab.FOCUS) {
+            completedSessions = (completedSessions + 1).coerceAtMost(4)
+        }
+    }
 
     val tabColor = when (activeTab) {
         PomoTab.FOCUS       -> colors.primary
@@ -74,20 +106,49 @@ fun FocusScreen(
         PomoTab.LONG_BREAK  -> "long break"
     }
 
+    // Rotating focus quote
+    var quoteIndex by remember { mutableIntStateOf((0 until focusQuotes.size).random()) }
+    var quoteVisible by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(10_000)
+            quoteVisible = false
+            kotlinx.coroutines.delay(400)
+            quoteIndex = (quoteIndex + 1) % focusQuotes.size
+            quoteVisible = true
+        }
+    }
+
+    // Animated tab glow color
+    val glowColor by androidx.compose.animation.animateColorAsState(
+        targetValue = tabColor.copy(alpha = if (colors.isDark) 0.12f else 0.06f),
+        animationSpec = tween(600),
+        label = "focusGlow"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(glowColor, Color.Transparent),
+                    center = Offset(0.5f, 0.3f), // top-center
+                    radius = 1200f
+                )
+            )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Spacing.screen)
-                .padding(bottom = 120.dp), // Extra padding for bottom nav bar
+                .padding(bottom = 120.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(56.dp))
+
 
             // Header
             Text(
@@ -115,6 +176,7 @@ fun FocusScreen(
                     label     = tabLabel,
                     color     = tabColor,
                     isRunning = isRunning,
+                    completedSessions = completedSessions,
                     size      = 300.dp
                 )
 
@@ -228,10 +290,44 @@ fun FocusScreen(
                 }
             }
 
+            Spacer(Modifier.height(Spacing.xxl))
+
+            // ── Rotating Focus Quote ──────────────────────────────────────────
+            androidx.compose.animation.AnimatedVisibility(
+                visible = quoteVisible,
+                enter = androidx.compose.animation.fadeIn(
+                    animationSpec = androidx.compose.animation.core.tween(500)
+                ),
+                exit = androidx.compose.animation.fadeOut(
+                    animationSpec = androidx.compose.animation.core.tween(300)
+                )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radius.lg))
+                        .background(colors.surface)
+                        .padding(Spacing.lg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "\"${focusQuotes[quoteIndex]}\"",
+                            style = typo.bodyMedium.copy(
+                                color = colors.textSecondary,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
+                            )
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(32.dp))
         }
     }
 }
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Grand HUD Timer — The showpiece multi-ring animated Canvas timer
@@ -244,6 +340,7 @@ fun GrandHudTimer(
     label: String,
     color: Color,
     isRunning: Boolean,
+    completedSessions: Int = 0,
     modifier: Modifier = Modifier,
     size: Dp = 300.dp
 ) {
@@ -423,19 +520,20 @@ fun GrandHudTimer(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Dot indicators (session count)
+            // Dot indicators (session count) — filled dots = completed sessions
             Row(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 repeat(4) { i ->
+                    val isFilled = i < completedSessions
                     Box(
                         modifier = Modifier
-                            .size(if (i == 0) 8.dp else 6.dp)
+                            .size(if (isFilled) 8.dp else 6.dp)
                             .clip(CircleShape)
                             .background(
-                                if (i == 0) color
-                                else color.copy(alpha = 0.3f)
+                                if (isFilled) color
+                                else color.copy(alpha = 0.25f)
                             )
                     )
                 }

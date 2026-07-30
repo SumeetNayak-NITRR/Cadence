@@ -19,6 +19,8 @@ data class RoutineBlockEntity(
     @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
     val color: String? = null,
     @ColumnInfo(name = "linked_goal_id") val linkedGoalId: String? = null,
+    val location: String? = null,
+    val description: String? = null,
     @ColumnInfo(name = "supabase_id") val supabaseId: String? = null,
     @ColumnInfo(name = "updated_at") val updatedAt: Long = System.currentTimeMillis()
 ) {
@@ -32,6 +34,8 @@ data class RoutineBlockEntity(
         days      = days.split(",").mapNotNull { it.trim().toIntOrNull() },
         sortOrder = sortOrder,
         color     = color,
+        location  = location,
+        description = description,
     )
 }
 
@@ -45,4 +49,6 @@ fun RoutineBlock.toEntity() = RoutineBlockEntity(
     days      = days.joinToString(","),
     sortOrder = sortOrder,
     color     = color,
+    location  = location,
+    description = description,
 )

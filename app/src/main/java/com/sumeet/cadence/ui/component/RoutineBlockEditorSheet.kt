@@ -223,7 +223,8 @@ fun RoutineBlockEditorSheet(
                                 startTime = startTime,
                                 endTime = endTime,
                                 category = category,
-                                days = activeDays.toList().sorted()
+                                days = activeDays.toList().sorted(),
+                                createdAt = java.time.Instant.now().toString()
                             )
                             onSave(newBlock)
                         }

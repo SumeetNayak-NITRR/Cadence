@@ -23,6 +23,7 @@ workManager = "2.10.0"
 accompanist = "0.36.0"
 credentials = "1.3.0"
 googleid = "1.1.1"
+glance = "1.1.1"
 
 [libraries]
 # AndroidX Core
@@ -87,6 +88,11 @@ work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version
 # Accompanist
 accompanist-permissions = { group = "com.google.accompanist", name = "accompanist-permissions", version.ref = "accompanist" }
 accompanist-drawablepainter = { group = "com.google.accompanist", name = "accompanist-drawablepainter", version.ref = "accompanist" }
+
+# Glance
+androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
+androidx-glance-material3 = { group = "androidx.glance", name = "glance-material3", version.ref = "glance" }
+
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }

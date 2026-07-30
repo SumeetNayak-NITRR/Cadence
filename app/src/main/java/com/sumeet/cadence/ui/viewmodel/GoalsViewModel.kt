@@ -45,6 +45,11 @@ class GoalsViewModel @Inject constructor(
             repository.getActiveGoalsFlow().collect { goalsList ->
                 val tree = buildTree(goalsList)
                 _uiState.update { it.copy(northStars = tree, rawGoals = goalsList, isLoading = false) }
+                
+                // Sync any custom categories from goals to AppPreferences
+                goalsList.mapNotNull { it.category }.distinct().forEach {
+                    prefs.addCategory(it)
+                }
             }
         }
     }

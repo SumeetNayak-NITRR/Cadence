@@ -65,6 +65,19 @@
             android:foregroundServiceType="dataSync"
             android:exported="false"/>
 
+        <!-- Accessibility Service for Instant App Detection -->
+        <service
+            android:name=".service.CadenceAccessibilityService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
         <!-- Exact alarm receiver (block start alerts) -->
         <receiver
             android:name=".receiver.BlockAlarmReceiver"
@@ -73,6 +86,21 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
             </intent-filter>
         </receiver>
+        <!-- Glance App Widget -->
+        <receiver
+            android:name=".widget.CadenceWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cadence_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetActionReceiver"
+            android:exported="false" />
 
     </application>
 </manifest>

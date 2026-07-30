@@ -1,8 +1,10 @@
 package com.sumeet.cadence.ui.screen
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -53,7 +56,7 @@ fun StatsScreen(
     val typo = LocalAppTypography.current
 
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Overview", "Focus", "Tasks", "Screen")
+    val tabs = listOf("Overview", "Focus", "Tasks", "Screen", "Attendance")
 
     Column(
         modifier = Modifier
@@ -127,6 +130,7 @@ fun StatsScreen(
                 1 -> FocusTabContent(uiState)
                 2 -> TasksTabContent(uiState)
                 3 -> ScreenTabContent(uiState, navController)
+                4 -> AttendanceTabContent(uiState)
             }
         }
     }
@@ -146,52 +150,46 @@ fun CustomTabRow(
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.full))
-            .background(colors.surface)
-            .padding(4.dp)
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        contentPadding = PaddingValues(vertical = 2.dp)
     ) {
-        val tabWidth = maxWidth / tabs.size
-
-        val indicatorOffset by animateDpAsState(
-            targetValue = tabWidth * selectedTabIndex,
-            animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f),
-            label = "tabIndicator"
-        )
-
-        Box(
-            modifier = Modifier
-                .width(tabWidth)
-                .matchParentSize()
-                .offset(x = indicatorOffset)
-                .clip(RoundedCornerShape(Radius.full))
-                .background(colors.background) // the "pill" color
-        )
-
-        Row(modifier = Modifier.fillMaxWidth()) {
-            tabs.forEachIndexed { index, title ->
-                val isSelected = index == selectedTabIndex
-                Box(
-                    modifier = Modifier
-                        .width(tabWidth)
-                        .clickable { onTabSelected(index) }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = title,
-                        style = typo.labelMedium.copy(
-                            color = if (isSelected) colors.primary else colors.textMuted,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                        )
+        items(tabs.size) { index ->
+            val isSelected = index == selectedTabIndex
+            val bgColor by animateColorAsState(
+                targetValue = if (isSelected) colors.primary else colors.surface,
+                animationSpec = tween(200),
+                label = "tabBg"
+            )
+            val textColor by animateColorAsState(
+                targetValue = if (isSelected) colors.onPrimary else colors.textSecondary,
+                animationSpec = tween(200),
+                label = "tabText"
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(Radius.full))
+                    .background(bgColor)
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) { onTabSelected(index) }
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = tabs[index],
+                    style = typo.labelMedium.copy(
+                        color = textColor,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                     )
-                }
+                )
             }
         }
     }
 }
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TAB 1: OVERVIEW — Hero score + 4 quick stats + heatmap only
@@ -1264,3 +1262,199 @@ fun CategoryRadarChart(data: Map<String, Float>, modifier: Modifier = Modifier) 
         }
     }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TAB 5: ATTENDANCE — Class attendance tracking
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+fun AttendanceTabContent(uiState: StatsUiState) {
+    val colors = LocalAppColors.current
+    val typo = LocalAppTypography.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Spacing.screen)
+            .padding(bottom = 100.dp)
+    ) {
+        if (uiState.classAttendance.isEmpty()) {
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("🎓", style = typo.displayLarge)
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "No attendance data yet.",
+                            style = typo.headingMedium.copy(color = colors.textPrimary)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Mark college blocks as ✅ Present or ❌ Absent to start tracking.",
+                            style = typo.bodyMedium.copy(color = colors.textSecondary, textAlign = TextAlign.Center),
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            // Summary stats row
+            val totalClasses = uiState.classAttendance.sumOf { it.totalScheduled }
+            val attended = uiState.classAttendance.sumOf { it.totalAttended }
+            val overallPct = if (totalClasses > 0) (attended.toFloat() / totalClasses * 100) else 0f
+            val atRisk = uiState.classAttendance.count { it.percentage < 75f }
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                AppCard(modifier = Modifier.weight(1f)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        Text("OVERALL", style = typo.eyebrow.copy(color = colors.textMuted))
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "${overallPct.toInt()}%",
+                            style = typo.displayLarge.copy(
+                                color = if (overallPct >= 75) colors.success else colors.danger,
+                                letterSpacing = (-1).sp
+                            )
+                        )
+                        Text("attendance", style = typo.caption.copy(color = colors.textSecondary))
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                AppCard(modifier = Modifier.weight(1f)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        Text("AT RISK", style = typo.eyebrow.copy(color = colors.textMuted))
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            atRisk.toString(),
+                            style = typo.displayLarge.copy(
+                                color = if (atRisk == 0) colors.success else colors.danger,
+                                letterSpacing = (-1).sp
+                            )
+                        )
+                        Text("subjects < 75%", style = typo.caption.copy(color = colors.textSecondary))
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(Spacing.lg))
+
+            // Class list sorted by percentage ascending (danger first)
+            Text("SUBJECT BREAKDOWN", style = typo.eyebrow.copy(color = colors.textMuted))
+            Spacer(Modifier.height(Spacing.sm))
+
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    uiState.classAttendance
+                        .sortedBy { it.percentage }
+                        .forEachIndexed { index, stats ->
+                            val isWarning = stats.percentage < 75f
+                            val progressColor = if (isWarning) colors.danger else colors.success
+
+                            var played by remember { mutableStateOf(false) }
+                            LaunchedEffect(Unit) { played = true }
+                            val animPct by animateFloatAsState(
+                                targetValue = if (played) stats.percentage / 100f else 0f,
+                                animationSpec = tween(900, delayMillis = index * 60, easing = FastOutSlowInEasing),
+                                label = "attendBar"
+                            )
+
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        // Danger / Safe dot
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(RoundedCornerShape(Radius.full))
+                                                .background(progressColor)
+                                        )
+                                        Text(
+                                            text = stats.blockLabel,
+                                            style = typo.bodyMedium.copy(
+                                                color = colors.textPrimary,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = "${stats.percentage.toInt()}%",
+                                        style = typo.monoNumbers.copy(
+                                            color = progressColor,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                }
+
+                                Spacer(Modifier.height(4.dp))
+
+                                Text(
+                                    text = "${stats.totalAttended} / ${stats.totalScheduled} classes attended",
+                                    style = typo.caption.copy(color = colors.textSecondary)
+                                )
+
+                                Spacer(Modifier.height(8.dp))
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(7.dp)
+                                        .clip(RoundedCornerShape(Radius.full))
+                                        .background(colors.outline.copy(alpha = 0.2f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(animPct)
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(Radius.full))
+                                            .background(
+                                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                                    listOf(progressColor, progressColor.copy(alpha = 0.7f))
+                                                )
+                                            )
+                                    )
+                                }
+
+                                // Warning badge if below threshold
+                                if (isWarning) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(colors.danger.copy(alpha = 0.10f))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            "⚠ Below 75% — attendance at risk",
+                                            style = typo.caption.copy(
+                                                color = colors.danger,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (index < uiState.classAttendance.lastIndex) {
+                                HorizontalDivider(color = colors.outline.copy(alpha = 0.15f))
+                            }
+                        }
+                }
+            }
+        }
+    }
+}
+

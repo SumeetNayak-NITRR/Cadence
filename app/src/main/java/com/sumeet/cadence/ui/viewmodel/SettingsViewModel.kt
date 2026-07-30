@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sumeet.cadence.data.AppPreferences
 import com.sumeet.cadence.data.sync.SyncManager
+import com.sumeet.cadence.data.sync.SyncState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -24,15 +26,18 @@ class SettingsViewModel @Inject constructor(
     val pomoLength = prefs.pomoLength
     val themeMode = prefs.themeMode
     val categories = prefs.categories
+    val categoryColors = prefs.categoryColors
 
     fun addCategory(category: String) = prefs.addCategory(category)
     fun removeCategory(category: String) = prefs.removeCategory(category)
+    fun setCategoryColor(category: String, hexColor: String) = prefs.setCategoryColor(category, hexColor)
 
     val strictModeEnabled = prefs.strictModeEnabled
 
     /** Sync state exposed to the UI */
-    val syncState = syncManager.syncState
-    val lastSyncedAt = syncManager.lastSyncedAt
+    val syncState: StateFlow<SyncState> = syncManager.syncState
+    val syncErrorMessage: StateFlow<String?> = syncManager.syncErrorMessage
+    val lastSyncedAt: StateFlow<Long?> = syncManager.lastSyncedAt
 
     val userName = authRepository.getUserName()
     val userEmail = authRepository.getUserEmail()
@@ -49,6 +54,9 @@ class SettingsViewModel @Inject constructor(
 
     private val _hasUsageStatsPermission = MutableStateFlow(false)
     val hasUsageStatsPermission = _hasUsageStatsPermission.asStateFlow()
+    
+    private val _hasAccessibilityPermission = MutableStateFlow(false)
+    val hasAccessibilityPermission = _hasAccessibilityPermission.asStateFlow()
 
     private val _hasOverlayPermission = MutableStateFlow(false)
     val hasOverlayPermission = _hasOverlayPermission.asStateFlow()
@@ -65,6 +73,7 @@ class SettingsViewModel @Inject constructor(
 
     fun checkPermissions() {
         _hasUsageStatsPermission.value = checkUsageStatsPermission()
+        _hasAccessibilityPermission.value = com.sumeet.cadence.util.PermissionHelper.hasAccessibilityPermission(context)
         _hasOverlayPermission.value = android.provider.Settings.canDrawOverlays(context)
         _hasNotificationPermission.value = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -79,6 +88,7 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun checkUsageStatsPermission(): Boolean {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager
         val mode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {

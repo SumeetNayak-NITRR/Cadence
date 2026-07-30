@@ -44,6 +44,35 @@ object PermissionHelper {
         )
     }
 
+    fun hasAccessibilityPermission(context: Context): Boolean {
+        var accessibilityEnabled = 0
+        try {
+            accessibilityEnabled = Settings.Secure.getInt(
+                context.contentResolver,
+                Settings.Secure.ACCESSIBILITY_ENABLED
+            )
+        } catch (e: Settings.SettingNotFoundException) {
+            // Ignore
+        }
+        if (accessibilityEnabled == 1) {
+            val settingValue = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            )
+            if (settingValue != null) {
+                val serviceStr = "${context.packageName}/${com.sumeet.cadence.service.CadenceAccessibilityService::class.java.name}"
+                return settingValue.contains(serviceStr)
+            }
+        }
+        return false
+    }
+
+    fun openAccessibilitySettings(context: Context) {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
+
     fun allCriticalPermissionsGranted(context: Context): Boolean =
-        hasUsageStatsPermission(context) && hasOverlayPermission(context)
+        (hasUsageStatsPermission(context) || hasAccessibilityPermission(context)) && hasOverlayPermission(context)
 }

@@ -43,6 +43,9 @@ class SyncManager @Inject constructor(
     private val _lastSyncedAt = MutableStateFlow<Long?>(null)
     val lastSyncedAt: StateFlow<Long?> = _lastSyncedAt.asStateFlow()
 
+    private val _syncErrorMessage = MutableStateFlow<String?>(null)
+    val syncErrorMessage: StateFlow<String?> = _syncErrorMessage.asStateFlow()
+
     /**
      * Ensures a valid auth session exists, then pulls remote data into Room
      * and pushes local data to Supabase. Safe to call multiple times.
@@ -102,7 +105,9 @@ class SyncManager @Inject constructor(
                 return true
             } catch (e: Exception) {
                 val delayMs = (500L * (attempt + 1))
-                Log.w(TAG, "[$name] attempt ${attempt + 1} failed: ${e.message}. Retrying in ${delayMs}ms...")
+                val errorMsg = e.message ?: "Unknown error"
+                Log.w(TAG, "[$name] attempt ${attempt + 1} failed: $errorMsg. Retrying in ${delayMs}ms...")
+                _syncErrorMessage.value = "[$name] failed: $errorMsg"
                 delay(delayMs)
             }
         }
@@ -151,7 +156,7 @@ class SyncManager @Inject constructor(
             .select { filter { eq("user_id", userId) } }
             .decodeList<ActivityLog>()
         if (remoteLogs.isNotEmpty()) {
-            remoteLogs.forEach { logDao.upsert(it.toEntity()) }
+            remoteLogs.forEach { logDao.upsert(it.copy(userId = userId).toEntity()) }
             Log.d(TAG, "Pulled ${remoteLogs.size} activity logs from remote")
         }
     }
@@ -160,6 +165,16 @@ class SyncManager @Inject constructor(
 
     private suspend fun pushLocalData() {
         val userId = authRepository.getUserId() ?: return
+
+        // Clean up any legacy mock data with invalid UUIDs that would crash Supabase
+        logDao.clearMockLogs()
+        taskDao.clearMockTasks()
+        
+        // Clean up any orphaned foreign keys locally BEFORE pushing
+        logDao.clearOrphanLogs()
+        logDao.clearOrphanLogsByGoal()
+        taskDao.clearOrphanTasksByBlock()
+        taskDao.clearOrphanTasksByGoal()
 
         val blocks = blockDao.getAllBlocksOnce().map { it.toModel().copy(userId = userId) }
         if (blocks.isNotEmpty()) db.from("routine_blocks").upsert(blocks)

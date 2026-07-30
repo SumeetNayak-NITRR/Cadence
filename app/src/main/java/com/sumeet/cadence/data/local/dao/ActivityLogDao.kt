@@ -30,4 +30,13 @@ interface ActivityLogDao {
 
     @Query("DELETE FROM activity_log WHERE block_id = :blockId AND date_key = :dateKey")
     suspend fun deleteForBlock(blockId: String, dateKey: String)
+
+    @Query("DELETE FROM activity_log WHERE length(block_id) != 36")
+    suspend fun clearMockLogs()
+
+    @Query("DELETE FROM activity_log WHERE block_id NOT IN (SELECT id FROM routine_blocks)")
+    suspend fun clearOrphanLogs()
+
+    @Query("DELETE FROM activity_log WHERE linked_goal_id IS NOT NULL AND linked_goal_id NOT IN (SELECT id FROM goals)")
+    suspend fun clearOrphanLogsByGoal()
 }

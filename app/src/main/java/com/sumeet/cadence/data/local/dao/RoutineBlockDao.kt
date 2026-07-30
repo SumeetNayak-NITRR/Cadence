@@ -28,6 +28,9 @@ interface RoutineBlockDao {
     @Query("DELETE FROM routine_blocks WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    @Query("DELETE FROM routine_blocks")
+    suspend fun deleteAll()
+
     @Query("SELECT COUNT(*) FROM routine_blocks")
     suspend fun count(): Int
 }

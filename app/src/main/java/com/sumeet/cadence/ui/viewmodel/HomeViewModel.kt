@@ -7,12 +7,17 @@ import com.sumeet.cadence.data.FocusState
 import com.sumeet.cadence.data.model.ActivityLog
 import com.sumeet.cadence.data.model.RoutineBlock
 import com.sumeet.cadence.data.model.Task
+import com.sumeet.cadence.data.repository.AuthRepository
 import com.sumeet.cadence.data.repository.RoutineRepository
 import com.sumeet.cadence.data.repository.TaskRepository
 import com.sumeet.cadence.data.repository.GoalRepository
 import com.sumeet.cadence.data.model.Goal
 import com.sumeet.cadence.util.todayDateKey
 import com.sumeet.cadence.util.toMinutes
+import android.content.Context
+import androidx.glance.appwidget.updateAll
+import com.sumeet.cadence.widget.CadenceWidget
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
@@ -50,10 +55,14 @@ class HomeViewModel @Inject constructor(
     private val routineRepo: RoutineRepository,
     private val taskRepo: TaskRepository,
     private val goalRepo: GoalRepository,
-    private val prefs: AppPreferences
+    private val prefs: AppPreferences,
+    private val authRepository: AuthRepository,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     val categories = prefs.categories
+    val categoryColors = prefs.categoryColors
+    val userName: String? get() = authRepository.getUserName()
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -68,6 +77,22 @@ class HomeViewModel @Inject constructor(
     val allBlocksFlow = routineRepo.getAllBlocksFlow()
 
     init {
+        viewModelScope.launch {
+            if (!prefs.schedulePopulatedV3) {
+                injectUserTimetable()
+                prefs.schedulePopulatedV3 = true
+            }
+        }
+        
+        // Sync any custom categories from blocks to AppPreferences
+        viewModelScope.launch {
+            allBlocksFlow.collect { blocks ->
+                blocks.map { it.category }.distinct().forEach {
+                    prefs.addCategory(it)
+                }
+            }
+        }
+        
         // Observe Room Flow for today's blocks — reactive, no polling
         viewModelScope.launch {
             routineRepo.getTodayBlocksFlow().collect { blocks ->
@@ -230,20 +255,38 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    // ─── Task Actions ─────────────────────────────────────────────────────────
+    // ─── Block Updates ────────────────────────────────────────────────────────
+    
+    fun updateBlockLocation(blockId: String, location: String) {
+        viewModelScope.launch {
+            val block = _uiState.value.allBlocks.find { it.id == blockId } ?: return@launch
+            routineRepo.updateBlock(block.copy(location = location))
+        }
+    }
+
+    fun updateBlockDescription(blockId: String, description: String) {
+        viewModelScope.launch {
+            val block = _uiState.value.allBlocks.find { it.id == blockId } ?: return@launch
+            routineRepo.updateBlock(block.copy(description = description))
+        }
+    }
+
+    // ─── Block Actions (Journaling) ─────────────────────────────────────────────────────────
 
     fun setTaskFilter(filter: TaskFilter) {
         _uiState.update { it.copy(currentFilter = filter) }
     }
 
-    fun addTask(text: String, linkedGoalId: String? = null, priority: Int = 0, dueDate: String? = null) {
+    fun addTask(text: String, linkedGoalId: String? = null, priority: Int = 0, dueDate: String? = null, linkedBlockId: String? = null) {
         val task = Task(
             text    = text,
             dateKey = todayDateKey(),
             done    = false,
             linkedGoalId = linkedGoalId,
+            linkedBlockId = linkedBlockId,
             priority = priority,
-            dueDate = dueDate
+            dueDate = dueDate,
+            createdAt = java.time.Instant.now().toString()
         )
         _uiState.update { it.copy(tasks = it.tasks + task) }
         viewModelScope.launch { taskRepo.addTask(task) }
@@ -290,6 +333,7 @@ class HomeViewModel @Inject constructor(
     }
     
     fun markBlockSkipped(block: RoutineBlock) = logActivity(block, "skipped", null)
+    fun markBlockCancelled(block: RoutineBlock) = logActivity(block, "cancelled", null)
 
     private fun logActivity(block: RoutineBlock, status: String, linkedGoalId: String?) {
         completedBlockIds.add(block.id)
@@ -312,19 +356,29 @@ class HomeViewModel @Inject constructor(
                 linkedGoalId = linkedGoalId
             )
             routineRepo.logActivity(log)
+            CadenceWidget().updateAll(context)
         }
     }
 
     fun addBlock(block: RoutineBlock) {
-        viewModelScope.launch { routineRepo.addBlock(block) }
+        viewModelScope.launch { 
+            routineRepo.addBlock(block) 
+            CadenceWidget().updateAll(context)
+        }
     }
 
     fun updateBlock(block: RoutineBlock) {
-        viewModelScope.launch { routineRepo.updateBlock(block) }
+        viewModelScope.launch { 
+            routineRepo.updateBlock(block) 
+            CadenceWidget().updateAll(context)
+        }
     }
 
     fun deleteBlock(blockId: String) {
-        viewModelScope.launch { routineRepo.deleteBlock(blockId) }
+        viewModelScope.launch { 
+            routineRepo.deleteBlock(blockId) 
+            CadenceWidget().updateAll(context)
+        }
     }
 
     fun startPomodoro()  { FocusState.setFocusing(true) }
@@ -358,124 +412,9 @@ class HomeViewModel @Inject constructor(
     
     fun injectUserTimetable() {
         viewModelScope.launch {
-            // First clear ALL existing blocks from the database
-            try {
-                val currentBlocks = allBlocksFlow.first()
-                currentBlocks.forEach { block ->
-                    routineRepo.deleteBlock(block.id)
-                }
-            } catch (e: Exception) {
-                // flow might be empty, that's fine
-            }
-
-            val blocksToInsert = mutableListOf<RoutineBlock>()
-
-            fun add(label: String, start: String, end: String, category: String, day: Int) {
-                blocksToInsert.add(RoutineBlock(
-                    label = label,
-                    startTime = start,
-                    endTime = end,
-                    category = category,
-                    days = listOf(day),
-                    sortOrder = toMinutes(start)
-                ))
-            }
-
-            // MONDAY (1)
-            add("Wake Up + Sunlight", "06:45", "07:15", "health", 1)
-            add("Breakfast", "07:15", "07:45", "health", 1)
-            add("Journal + Plan the Day", "07:45", "08:00", "personal", 1)
-            add("Travel / Revision", "08:00", "09:00", "learning", 1)
-            add("College Classes", "09:00", "12:20", "work", 1)
-            add("Lunch", "12:20", "13:00", "health", 1)
-            add("College Classes", "13:00", "15:50", "work", 1)
-            add("Travel + Snack", "15:50", "16:30", "rest", 1)
-            add("Football", "17:00", "18:30", "health", 1)
-            add("Dinner", "19:00", "19:30", "health", 1)
-            add("SQL (Primary Focus)", "19:30", "21:00", "learning", 1)
-            add("GATE Preparation", "21:00", "21:30", "learning", 1)
-            add("Communication Skills", "21:30", "21:50", "learning", 1)
-            add("Python Practice", "21:50", "22:10", "learning", 1)
-            add("Journal + Planning", "22:10", "22:30", "personal", 1)
-
-            // TUESDAY (2)
-            add("Wake Up", "06:45", "07:15", "health", 2)
-            add("Breakfast + Journal", "07:15", "08:00", "health", 2)
-            add("Travel / Revision", "08:00", "09:30", "learning", 2)
-            add("College", "09:50", "12:20", "work", 2)
-            add("Lunch", "12:20", "13:00", "health", 2)
-            add("College", "14:10", "16:40", "work", 2)
-            add("Football", "17:00", "18:30", "health", 2)
-            add("SQL", "19:30", "21:00", "learning", 2)
-            add("GATE", "21:00", "21:30", "learning", 2)
-            add("Communication", "21:30", "21:50", "learning", 2)
-            add("Python Practice", "21:50", "22:10", "learning", 2)
-            add("Journal", "22:10", "22:30", "personal", 2)
-
-            // WEDNESDAY (3)
-            add("Wake Up", "06:45", "07:15", "health", 3)
-            add("Breakfast", "07:15", "08:00", "health", 3)
-            add("Revision / Travel", "08:00", "10:20", "learning", 3)
-            add("College", "10:40", "12:20", "work", 3)
-            add("Lunch", "12:20", "13:00", "health", 3)
-            add("College", "14:10", "17:30", "work", 3)
-            add("Football", "17:45", "19:00", "health", 3)
-            add("SQL", "19:30", "21:00", "learning", 3)
-            add("GATE", "21:00", "21:30", "learning", 3)
-            add("Communication", "21:30", "21:50", "learning", 3)
-            add("Python", "21:50", "22:10", "learning", 3)
-            add("Journal", "22:10", "22:30", "personal", 3)
-
-            // THURSDAY (4)
-            add("Wake Up", "06:45", "07:15", "health", 4)
-            add("Morning Routine", "07:15", "08:00", "health", 4)
-            add("Revision", "08:00", "09:30", "learning", 4)
-            add("College", "09:50", "11:30", "work", 4)
-            add("Lunch", "12:20", "13:00", "health", 4)
-            add("College", "14:10", "16:40", "work", 4)
-            add("Football", "17:00", "18:30", "health", 4)
-            add("SQL", "19:30", "21:00", "learning", 4)
-            add("GATE", "21:00", "21:30", "learning", 4)
-            add("Communication", "21:30", "21:50", "learning", 4)
-            add("Python", "21:50", "22:10", "learning", 4)
-            add("Journal", "22:10", "22:30", "personal", 4)
-
-            // FRIDAY (5)
-            add("Wake Up", "06:45", "07:15", "health", 5)
-            add("Morning Routine", "07:15", "08:00", "health", 5)
-            add("Revision", "08:00", "10:20", "learning", 5)
-            add("College", "10:40", "12:20", "work", 5)
-            add("Lunch", "12:20", "13:00", "health", 5)
-            add("College", "14:10", "17:30", "work", 5)
-            add("Football / Match", "17:30", "19:00", "health", 5)
-            add("SQL Revision", "19:30", "21:00", "learning", 5)
-            add("GATE Revision", "21:00", "21:30", "learning", 5)
-            add("Communication", "21:30", "21:50", "learning", 5)
-            add("Python", "21:50", "22:10", "learning", 5)
-            add("Weekly Reflection", "22:10", "22:30", "personal", 5)
-
-            // SATURDAY (6)
-            add("Morning Routine", "07:00", "08:00", "health", 6)
-            add("SQL", "08:00", "10:00", "learning", 6)
-            add("GATE", "10:15", "11:00", "learning", 6)
-            add("Communication", "11:00", "11:30", "learning", 6)
-            add("Free Block", "13:00", "17:00", "rest", 6)
-            add("Football", "17:00", "19:00", "health", 6)
-            add("Python Practice", "20:00", "21:00", "learning", 6)
-            add("Journal", "21:00", "21:30", "personal", 6)
-
-            // SUNDAY (7)
-            add("Weekly Planning", "07:30", "08:30", "personal", 7)
-            add("SQL Revision", "08:30", "10:30", "learning", 7)
-            add("GATE Revision", "11:00", "12:00", "learning", 7)
-            add("Football", "17:00", "19:00", "health", 7)
-            add("Communication", "20:00", "20:30", "learning", 7)
-            add("Weekly Journal", "20:30", "21:00", "personal", 7)
-            add("Relax", "21:00", "22:00", "rest", 7)
-
-            blocksToInsert.forEach { block ->
-                routineRepo.addBlock(block)
-            }
+            // First clear ALL existing blocks from the database to prevent duplicates
+            routineRepo.deleteAllBlocks()
+            populateInitialSchedule(routineRepo)
         }
     }
 }

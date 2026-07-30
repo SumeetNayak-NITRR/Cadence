@@ -57,9 +57,8 @@ class DistractionMonitor(
     // Tracks packages that have exhausted their snooze timer for the current block
     private val exhaustedPackages = mutableSetOf<String>()
 
-    // Track active context to reset snoozes/exhaustions when block changes
-    private var lastActiveBlockId: String? = null
-    private var lastPomodoroState: Boolean = false
+    // Track active context to reset snoozes/exhaustions when day changes
+    private var lastDateKey: String? = null
 
     // State flow for the floating timer
     private val activeSnoozeEndFlow = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
@@ -70,13 +69,34 @@ class DistractionMonitor(
         monitorJob?.cancel()
         monitorJob = scope.launch {
             Log.d(TAG, "DistractionMonitor started")
+            
+            // Watch for Accessibility Service updates for instant reactions
+            launch {
+                CadenceAccessibilityService.foregroundPackageName.collect { pkg ->
+                    if (pkg != null) {
+                        try {
+                            checkForegroundApp(pkg)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error checking foreground app via accessibility", e)
+                        }
+                    }
+                }
+            }
+
+            // Fallback / heartbeat polling loop
             while (isActive) {
                 try {
-                    checkForegroundApp()
+                    val pkg = if (!CadenceAccessibilityService.isServiceRunning) {
+                        getForegroundApp()
+                    } else {
+                        CadenceAccessibilityService.foregroundPackageName.value
+                    }
+                    checkForegroundApp(pkg)
                 } catch (e: Exception) {
                     Log.e(TAG, "Error checking foreground app", e)
                 }
-                delay(2000L) // Poll every 2 seconds
+                // Poll every 2s if no accessibility, otherwise just check every 10s to keep snooze timers ticking
+                delay(if (CadenceAccessibilityService.isServiceRunning) 10000L else 2000L)
             }
         }
     }
@@ -91,19 +111,18 @@ class DistractionMonitor(
         Log.d(TAG, "DistractionMonitor stopped")
     }
 
-    private suspend fun checkForegroundApp() {
+    private suspend fun checkForegroundApp(foregroundPackage: String?) {
         // Monitor when: Pomodoro is running OR any routine block is active
         val isPomodoro = FocusState.isFocusing.value
         val activeBlock = getActiveBlock()
         val hasActiveBlock = activeBlock != null
 
-        // Check for block changes to reset state
-        val blockId = activeBlock?.id
-        if (blockId != lastActiveBlockId || isPomodoro != lastPomodoroState) {
+        // Check for day changes to reset state
+        val dateKey = todayDateKey()
+        if (dateKey != lastDateKey) {
             snoozedPackages.clear()
             exhaustedPackages.clear()
-            lastActiveBlockId = blockId
-            lastPomodoroState = isPomodoro
+            lastDateKey = dateKey
         }
 
         if (!isPomodoro && !hasActiveBlock) {
@@ -118,8 +137,6 @@ class DistractionMonitor(
             return
         }
 
-        val foregroundPackage = getForegroundApp()
-        
         // Pause logic: For any active snooze that is NOT the current foreground app, pause it.
         snoozedPackages.forEach { (pkg, state) ->
             if (pkg != foregroundPackage && state.lastResumedAt != null) {

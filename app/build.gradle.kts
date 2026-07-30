@@ -106,6 +106,10 @@ dependencies {
     // Accompanist (permissions handling)
     implementation(libs.accompanist.permissions)
     implementation(libs.accompanist.drawablepainter)
+    
+    // Glance (App Widgets)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
 
     // Debug
     debugImplementation(libs.androidx.compose.ui.tooling)

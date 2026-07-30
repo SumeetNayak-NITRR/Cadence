@@ -1,9 +1,11 @@
 package com.sumeet.cadence.ui.screen
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -16,14 +18,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.*
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 import com.sumeet.cadence.ui.theme.*
@@ -75,73 +73,73 @@ fun AppBottomNavigation(
     val colors    = LocalAppColors.current
     val typo      = LocalAppTypography.current
     val isNeum    = LocalIsNeumorphic.current
-    val density   = LocalDensity.current
 
     val navBackStack by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStack?.destination?.route
 
     val selectedIndex = navTabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
 
-    // Track the X offset of each tab for the sliding pill
-    val tabOffsets = remember { mutableStateMapOf<Int, Float>() }
-    val tabWidths  = remember { mutableStateMapOf<Int, Float>() }
-
-    // Animated pill X position
-    val pillX by animateDpAsState(
-        targetValue   = with(density) { (tabOffsets[selectedIndex] ?: 0f).toDp() + (tabWidths[selectedIndex] ?: 0f).toDp() / 2 - 12.dp },
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
-        label         = "pillX"
-    )
-
     Box(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (isNeum) {
-                    // Light mode: nav bar blends with background, pill indicator only
-                    Modifier.background(colors.background)
-                } else {
-                    Modifier.background(colors.surfaceHigh)
-                }
+                if (isNeum) Modifier.background(colors.background)
+                else Modifier.background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            androidx.compose.ui.graphics.Color(0xFF111113),
+                            androidx.compose.ui.graphics.Color(0xFF0A0A0C)
+                        )
+                    )
+                )
             )
             .navigationBarsPadding()
-            .height(64.dp)
     ) {
-        // Sliding pill indicator (sits above icons)
-        Box(
+        // Top divider
+        androidx.compose.foundation.Canvas(
             modifier = Modifier
-                .offset(x = pillX, y = 6.dp)
-                .width(24.dp)
-                .height(3.dp)
-                .clip(RoundedCornerShape(Radius.full))
-                .background(colors.primary)
-        )
+                .fillMaxWidth()
+                .height(0.5.dp)
+        ) {
+            drawLine(
+                color = if (isNeum) androidx.compose.ui.graphics.Color(0xFFD0D0D4)
+                        else androidx.compose.ui.graphics.Color(0xFF2C2C2E),
+                start = androidx.compose.ui.geometry.Offset(0f, 0f),
+                end = androidx.compose.ui.geometry.Offset(size.width, 0f),
+                strokeWidth = 1f
+            )
+        }
 
         Row(
-            modifier              = Modifier.fillMaxSize(),
+            modifier              = Modifier
+                .fillMaxWidth()
+                .height(68.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment     = Alignment.CenterVertically
         ) {
             navTabs.forEachIndexed { index, tab ->
                 val isSelected = tab.route == currentRoute
-                val iconColor  = if (isSelected) colors.primary else colors.textMuted
-                val icon       = if (isSelected) tab.iconFilled else tab.iconOutlined
+                val iconColor by animateColorAsState(
+                    targetValue   = if (isSelected) colors.primary else colors.textMuted,
+                    animationSpec = tween(220),
+                    label         = "navIconColor"
+                )
+                val icon = if (isSelected) tab.iconFilled else tab.iconOutlined
 
-                Column(
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable {
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) {
                             if (currentRoute != tab.route) {
                                 navController.navigate(tab.route) {
                                     if (tab.route == Screen.Home.route) {
-                                        // If going Home, just pop everything to the root
-                                        popUpTo(Screen.Home.route) {
-                                            inclusive = false
-                                        }
+                                        popUpTo(Screen.Home.route) { inclusive = false }
                                         launchSingleTop = true
                                     } else {
-                                        // For other tabs, use standard save/restore state
                                         popUpTo(navController.graph.findStartDestination().id) {
                                             saveState = true
                                         }
@@ -150,35 +148,46 @@ fun AppBottomNavigation(
                                     }
                                 }
                             }
-                        }
-                        .onGloballyPositioned { coords ->
-                            tabOffsets[index] = coords.positionInParent().x
-                            tabWidths[index]  = coords.size.width.toFloat()
-                        }
-                        .padding(top = 10.dp),
-                    horizontalAlignment   = Alignment.CenterHorizontally,
-                    verticalArrangement   = Arrangement.Center
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector       = icon,
-                        contentDescription = tab.label,
-                        tint              = iconColor,
-                        modifier          = Modifier.size(22.dp)
-                    )
+                    // Active pill highlight
                     if (isSelected) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text     = tab.label,
-                            style    = typo.caption.copy(color = colors.primary),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Box(
+                            modifier = Modifier
+                                .width(64.dp)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(Radius.full))
+                                .background(colors.primary.copy(alpha = if (isNeum) 0.12f else 0.15f))
                         )
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector        = icon,
+                            contentDescription = tab.label,
+                            tint               = iconColor,
+                            modifier           = Modifier.size(22.dp)
+                        )
+                        if (isSelected) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text     = tab.label,
+                                style    = typo.caption.copy(color = colors.primary, fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MainScaffold — wires NavHost + AppBottomNavigation

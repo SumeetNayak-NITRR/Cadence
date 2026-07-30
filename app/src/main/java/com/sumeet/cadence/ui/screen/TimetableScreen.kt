@@ -1,7 +1,9 @@
 package com.sumeet.cadence.ui.screen
 
+import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +16,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,6 +49,7 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val allBlocksFlow by viewModel.allBlocksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val categoryColors by viewModel.categoryColors.collectAsStateWithLifecycle()
     
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
@@ -76,25 +83,48 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
                     text = "Schedule",
                     style = typo.headingLarge.copy(color = colors.textPrimary)
                 )
-                
-                Row {
+
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     // Import schedule button
-                    IconButton(onClick = { viewModel.injectUserTimetable() }, modifier = Modifier
-                        .clip(RoundedCornerShape(Radius.full))
-                        .background(colors.surface)) {
-                        Icon(Icons.Default.Add, contentDescription = "Import Schedule", tint = colors.textPrimary) // Re-using add icon or change to something else
-                        Text("📥", fontSize = 16.sp) // Emoji override
+                    Box(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(Radius.full))
+                            .background(colors.surface)
+                            .clickable { viewModel.injectUserTimetable() }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("📥", fontSize = 14.sp)
+                            Text(
+                                "Import",
+                                style = typo.labelMedium.copy(color = colors.textSecondary)
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    
+
                     // Add block button
-                    IconButton(onClick = { 
-                        blockToEdit = null
-                        showBlockEditor = true 
-                    }, modifier = Modifier
-                        .clip(RoundedCornerShape(Radius.full))
-                        .background(colors.surface)) {
-                        Icon(Icons.Default.Add, contentDescription = "Add Block", tint = colors.textPrimary)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(Radius.full))
+                            .background(colors.primary)
+                            .clickable {
+                                blockToEdit = null
+                                showBlockEditor = true
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Add Block",
+                            tint = colors.onPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
@@ -117,6 +147,20 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
             }
 
             // Timetable list
+            val isToday = selectedDate == today
+            val now = LocalTime.now()
+            val nowStr = now.format(DateTimeFormatter.ofPattern("HH:mm"))
+            
+            // Split blocks into past and future (only meaningful for today)
+            val pastBlocks = if (isToday) filteredBlocks.filter { block ->
+                val endTime = try { LocalTime.parse(block.endTime.take(5), DateTimeFormatter.ofPattern("HH:mm")) } catch (e: Exception) { LocalTime.MIN }
+                endTime.isBefore(now) && block.id != uiState.currentBlock?.id
+            } else emptyList()
+            
+            val currentAndFutureBlocks = filteredBlocks.filter { it !in pastBlocks }
+            
+            var showPastBlocks by remember { mutableStateOf(false) }
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -143,16 +187,85 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
                         }
                     }
                 } else {
-                    items(filteredBlocks) { block ->
-                        // Only show current/past visual state if the selected day is today
-                        val isToday = selectedDate == today
+                    // Past blocks collapse header
+                    if (pastBlocks.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showPastBlocks = !showPastBlocks }
+                                    .padding(horizontal = Spacing.screen, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (showPastBlocks) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (showPastBlocks) "Hide past blocks" else "${pastBlocks.size} past block${if (pastBlocks.size > 1) "s" else ""}",
+                                    style = typo.caption.copy(color = colors.textMuted)
+                                )
+                            }
+                        }
+                        if (showPastBlocks) {
+                            items(pastBlocks) { block ->
+                                val blockStatus = when {
+                                    uiState.completedBlockIds.contains(block.id) -> "done"
+                                    else -> null
+                                }
+                                ScheduleBlockRow(
+                                    block = block,
+                                    isCurrent = false,
+                                    isPast = true,
+                                    blockStatus = blockStatus,
+                                    categoryColors = categoryColors,
+                                    onClick = { blockToEdit = block; showBlockEditor = true }
+                                )
+                            }
+                        }
+                    }
+
+                    items(currentAndFutureBlocks) { block ->
                         val isCurrent = isToday && block.id == uiState.currentBlock?.id
                         val isPast = isToday && uiState.completedBlockIds.contains(block.id)
+                        val blockStatus = when {
+                            isPast -> "done"
+                            else -> null
+                        }
                         
+                        // "NOW" separator line before the first future block after current
+                        val isNowLineBlock = isToday && !isCurrent && !isPast &&
+                            currentAndFutureBlocks.indexOf(block) == 0 && pastBlocks.isNotEmpty()
+
+                        if (isNowLineBlock) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Spacing.screen, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(Radius.full))
+                                        .background(colors.primary)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("NOW", style = typo.caption.copy(color = colors.onPrimary, fontWeight = FontWeight.Bold))
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                HorizontalDivider(color = colors.primary, thickness = 1.dp)
+                            }
+                        }
+
                         ScheduleBlockRow(
                             block = block,
                             isCurrent = isCurrent,
                             isPast = isPast,
+                            blockStatus = blockStatus,
+                            categoryColors = categoryColors,
                             onClick = { 
                                 blockToEdit = block 
                                 showBlockEditor = true
@@ -190,10 +303,10 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
 private fun WeekStrip(selectedDate: LocalDate, onDateSelected: (LocalDate) -> Unit) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
-    
+
     val today = LocalDate.now()
     val days = (0..6).map { today.plusDays(it.toLong()) }
-    
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -202,40 +315,81 @@ private fun WeekStrip(selectedDate: LocalDate, onDateSelected: (LocalDate) -> Un
     ) {
         days.forEach { date ->
             val isSelected = date == selectedDate
+            val isToday = date == today
             val dayName = date.format(DateTimeFormatter.ofPattern("EEE")).take(1)
             val dayNum = date.dayOfMonth.toString()
-            
+
+            val bgColor by animateColorAsState(
+                targetValue = when {
+                    isSelected -> colors.primary
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(200),
+                label = "weekDayBg"
+            )
+
             Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(Radius.full))
-                    .background(if (isSelected) colors.primary else Color.Transparent)
+                    .clip(RoundedCornerShape(Radius.md))
+                    .background(bgColor)
+                    .then(
+                        if (isToday && !isSelected)
+                            Modifier.border(1.dp, colors.primary.copy(alpha = 0.5f), RoundedCornerShape(Radius.md))
+                        else Modifier
+                    )
                     .clickable { onDateSelected(date) }
-                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                    .padding(horizontal = 10.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = dayName,
-                    style = typo.caption.copy(color = if (isSelected) colors.onPrimary else colors.textMuted)
+                    style = typo.caption.copy(
+                        color = when {
+                            isSelected -> colors.onPrimary
+                            isToday   -> colors.primary
+                            else      -> colors.textMuted
+                        }
+                    )
                 )
                 Text(
                     text = dayNum,
                     style = typo.bodyMedium.copy(
-                        color = if (isSelected) colors.onPrimary else colors.textPrimary,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        color = when {
+                            isSelected -> colors.onPrimary
+                            isToday   -> colors.primary
+                            else      -> colors.textPrimary
+                        },
+                        fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium
                     )
                 )
+                // Today dot indicator
+                if (isToday) {
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .clip(RoundedCornerShape(Radius.full))
+                            .background(if (isSelected) colors.onPrimary else colors.primary)
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ScheduleBlockRow(block: RoutineBlock, isCurrent: Boolean, isPast: Boolean, onClick: () -> Unit) {
+private fun ScheduleBlockRow(
+    block: RoutineBlock,
+    isCurrent: Boolean,
+    isPast: Boolean,
+    blockStatus: String? = null, // "done" | "skipped" | null
+    categoryColors: Map<String, String> = emptyMap(),
+    onClick: () -> Unit
+) {
     val colors = LocalAppColors.current
     val typo = LocalAppTypography.current
     val isNeum = LocalIsNeumorphic.current
-    val catColor = categoryColor(block.category)
+    val catColor = categoryColor(block.category, categoryColors)
     
     val opacity = if (isPast && !isCurrent) 0.5f else 1f
     
@@ -282,7 +436,7 @@ private fun ScheduleBlockRow(block: RoutineBlock, isCurrent: Boolean, isPast: Bo
             // Node Dot
             Box(
                 modifier = Modifier
-                    .padding(top = 22.dp) // align with text visually
+                    .padding(top = 22.dp)
                     .size(if (isCurrent) 14.dp else 10.dp)
                     .clip(RoundedCornerShape(Radius.full))
                     .background(if (isCurrent) colors.primary else if (isPast) colors.outline else colors.textMuted)
@@ -339,6 +493,17 @@ private fun ScheduleBlockRow(block: RoutineBlock, isCurrent: Boolean, isPast: Bo
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp
                         )
+                    )
+                }
+                
+                // Status icon — show if block is marked done or skipped
+                if (blockStatus != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = if (blockStatus == "done") Icons.Outlined.CheckCircle else Icons.Outlined.Cancel,
+                        contentDescription = blockStatus,
+                        tint = if (blockStatus == "done") colors.success else colors.danger,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

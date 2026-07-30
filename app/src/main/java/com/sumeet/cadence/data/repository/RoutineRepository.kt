@@ -49,6 +49,9 @@ class RoutineRepository @Inject constructor(
     fun getAllBlocksFlow(): Flow<List<RoutineBlock>> =
         dao.getAllBlocks().map { entities -> entities.map { it.toModel() } }
 
+    suspend fun getAllBlocksOnce(): List<RoutineBlock> =
+        dao.getAllBlocksOnce().map { it.toModel() }
+
     // ─── Write (Room first, Supabase in background) ───────────────────────────
 
     suspend fun addBlock(block: RoutineBlock): Boolean {
@@ -91,6 +94,25 @@ class RoutineRepository @Inject constructor(
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting block from Room: ${e.message}", e)
+            false
+        }
+    }
+
+    suspend fun deleteAllBlocks(): Boolean {
+        val userId = authRepository.getUserId()
+        return try {
+            dao.deleteAll()
+            bgScope.launch {
+                try { 
+                    if (userId != null) {
+                        db.from("routine_blocks").delete { filter { eq("user_id", userId) } } 
+                    }
+                } 
+                catch (e: Exception) { Log.w(TAG, "Supabase sync failed for deleteAllBlocks: ${e.message}") }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error deleting all blocks from Room: ${e.message}", e)
             false
         }
     }

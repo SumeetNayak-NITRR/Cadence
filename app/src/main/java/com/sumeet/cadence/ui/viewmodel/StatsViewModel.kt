@@ -36,6 +36,15 @@ data class HeatmapDay(
     val level: Int // 0 to 4 based on intensity
 )
 
+data class AttendanceStats(
+    val blockId: String,
+    val blockLabel: String,
+    val category: String,
+    val totalScheduled: Int,
+    val totalAttended: Int,
+    val percentage: Float
+)
+
 data class StatsUiState(
     val isLoading: Boolean = true,
     val period: String = "This Week", // This Week, This Month, This Year
@@ -77,7 +86,10 @@ data class StatsUiState(
     // Phase 3 Details
     val recentFocusSessions: List<ActivityLog> = emptyList(),
     val weeklyTasksCompletedData: List<Float> = emptyList(),
-    val categoryDistribution: Map<String, Float> = emptyMap()
+    val categoryDistribution: Map<String, Float> = emptyMap(),
+    
+    // Attendance
+    val classAttendance: List<AttendanceStats> = emptyList()
 )
 
 @HiltViewModel
@@ -138,7 +150,7 @@ class StatsViewModel @Inject constructor(
                 val numTasks = random.nextInt(5) + 1
                 for (j in 0 until numTasks) {
                     taskRepo.addTask(com.sumeet.cadence.data.model.Task(
-                        id = java.util.UUID.randomUUID().toString(),
+                        id = "mock_task_${dateKey}_$j",
                         userId = "mock_user",
                         text = "Mock Task $j",
                         dateKey = dateKey,
@@ -358,6 +370,73 @@ class StatsViewModel @Inject constructor(
             
             val score = minOf(100, (totalFocusMin / 60) * 10 + (totalTasks * 2) - (totalDistractions * 2))
             
+            // Compute Class Attendance
+            val attendanceStatsList = mutableListOf<AttendanceStats>()
+            val allBlocks = routineRepo.getAllBlocksOnce()
+            
+            // Group college blocks by label to merge classes that happen on multiple days
+            val collegeBlocksByLabel = allBlocks.filter { it.category.equals("college", ignoreCase = true) }
+                .groupBy { it.label.trim().lowercase() }
+                
+            collegeBlocksByLabel.forEach { (_, blocksForLabel) ->
+                var totalScheduledForLabel = 0
+                var totalAttendedForLabel = 0
+                
+                blocksForLabel.forEach { block ->
+                    val logsForBlock = allLogs.filter { it.blockId == block.id }
+                    
+                    val createdAtDate = try {
+                        block.createdAt?.substring(0, 10)?.let { LocalDate.parse(it) }
+                    } catch (e: Exception) { null }
+                    
+                    val firstLogDate = logsForBlock.minByOrNull { it.dateKey }?.dateKey?.let { 
+                        try { LocalDate.parse(it) } catch (e: Exception) { null } 
+                    }
+                    
+                    val startDateAtt = createdAtDate ?: firstLogDate ?: today.minusDays(30)
+                    
+                    var totalScheduled = 0
+                    var currDate = startDateAtt
+                    while (!currDate.isAfter(today)) {
+                        if (block.days.contains(currDate.dayOfWeek.value)) {
+                            totalScheduled++
+                        }
+                        currDate = currDate.plusDays(1)
+                    }
+                    
+                    val totalAttended = logsForBlock.count { it.status == "done" }
+                    val totalSkipped = logsForBlock.count { it.status == "skipped" }
+                    val totalCancelled = logsForBlock.count { it.status == "cancelled" }
+                    
+                    totalScheduled -= totalCancelled
+                    if (totalScheduled < (totalAttended + totalSkipped)) {
+                        totalScheduled = totalAttended + totalSkipped
+                    }
+                    
+                    totalScheduledForLabel += totalScheduled
+                    totalAttendedForLabel += totalAttended
+                }
+                
+                val percentage = if (totalScheduledForLabel > 0) {
+                    (totalAttendedForLabel.toFloat() / totalScheduledForLabel) * 100f
+                } else {
+                    100f
+                }
+                
+                val displayLabel = blocksForLabel.first().label.ifBlank { "Untitled" }
+                
+                attendanceStatsList.add(
+                    AttendanceStats(
+                        blockId = blocksForLabel.first().id, // representative ID
+                        blockLabel = displayLabel,
+                        category = "college",
+                        totalScheduled = totalScheduledForLabel,
+                        totalAttended = totalAttendedForLabel,
+                        percentage = percentage
+                    )
+                )
+            }
+            
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -387,7 +466,8 @@ class StatsViewModel @Inject constructor(
                     
                     recentFocusSessions = recentSessions,
                     weeklyTasksCompletedData = weeklyTasksData,
-                    categoryDistribution = catDist
+                    categoryDistribution = catDist,
+                    classAttendance = attendanceStatsList
                 )
             }
 

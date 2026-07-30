@@ -44,4 +44,13 @@ interface TaskDao {
 
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM tasks WHERE length(id) != 36 OR text LIKE 'Mock Task%'")
+    suspend fun clearMockTasks()
+
+    @Query("DELETE FROM tasks WHERE linked_block_id IS NOT NULL AND linked_block_id NOT IN (SELECT id FROM routine_blocks)")
+    suspend fun clearOrphanTasksByBlock()
+
+    @Query("DELETE FROM tasks WHERE linked_goal_id IS NOT NULL AND linked_goal_id NOT IN (SELECT id FROM goals)")
+    suspend fun clearOrphanTasksByGoal()
 }

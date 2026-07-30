@@ -15,6 +15,8 @@ data class RoutineBlock(
     val days: List<Int> = listOf(1, 2, 3, 4, 5),
     @SerialName("sort_order") val sortOrder: Int = 0,
     val color: String? = null,
+    val location: String? = null,
+    val description: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null
 )

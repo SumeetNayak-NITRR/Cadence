@@ -53,7 +53,16 @@ fun AppCard(
                 Modifier
                     .clip(RoundedCornerShape(cornerRadius))
                     .background(colors.surface, RoundedCornerShape(cornerRadius))
-                    .border(0.5f.dp, M3DarkColors.OutlineVariant, RoundedCornerShape(cornerRadius))
+                    .border(
+                        width = 0.5f.dp,
+                        brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(
+                                androidx.compose.ui.graphics.Color(0xFF3A3A3C), // top highlight
+                                androidx.compose.ui.graphics.Color(0xFF1C1C1E)  // bottom fade
+                            )
+                        ),
+                        shape = RoundedCornerShape(cornerRadius)
+                    )
             }
         )
         .let { m ->

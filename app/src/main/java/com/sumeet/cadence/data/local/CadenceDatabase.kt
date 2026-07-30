@@ -25,7 +25,7 @@ import com.sumeet.cadence.data.local.entity.TaskEntity
         GoalEntity::class,
         AppUsageSessionEntity::class,
     ],
-    version = 7,
+    version = 9,
     exportSchema = false
 )
 abstract class CadenceDatabase : RoomDatabase() {
@@ -65,6 +65,20 @@ abstract class CadenceDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE tasks ADD COLUMN status TEXT NOT NULL DEFAULT 'todo'")
             }
         }
+        
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE routine_blocks ADD COLUMN location TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE routine_blocks ADD COLUMN description TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN linked_block_id TEXT DEFAULT NULL")
+            }
+        }
+
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE activity_log ADD COLUMN user_id TEXT DEFAULT NULL")
+            }
+        }
 
         fun getInstance(context: Context): CadenceDatabase =
             INSTANCE ?: synchronized(this) {
@@ -73,7 +87,7 @@ abstract class CadenceDatabase : RoomDatabase() {
                     CadenceDatabase::class.java,
                     "cadence.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     // Dev only — safe to remove before final release
                     .fallbackToDestructiveMigration()
                     .build()

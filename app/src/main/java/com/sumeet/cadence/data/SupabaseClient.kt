@@ -26,6 +26,7 @@ object SupabaseClient {
                 defaultSerializer = KotlinXSerializer(Json {
                     ignoreUnknownKeys = true
                     isLenient = true
+                    coerceInputValues = true
                 })
             }
             Log.d(TAG, "Supabase client initialized successfully")

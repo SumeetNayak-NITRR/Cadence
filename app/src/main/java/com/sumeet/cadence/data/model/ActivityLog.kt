@@ -9,6 +9,7 @@ data class ActivityLog(
     @SerialName("date_key") val dateKey: String,
     @SerialName("status") val status: String,
     @SerialName("user_id") val userId: String? = null,
+    @SerialName("block_label") val blockLabel: String? = null,
     @SerialName("category") val category: String? = null,
     @SerialName("duration_min") val durationMin: Int? = null,
     @SerialName("completed_at") val completedAt: String? = null,

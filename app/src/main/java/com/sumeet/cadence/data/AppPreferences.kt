@@ -8,10 +8,23 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
 
 @Singleton
 class AppPreferences @Inject constructor(@ApplicationContext context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("cadence_prefs", Context.MODE_PRIVATE)
+    
+    var schedulePopulated: Boolean
+        get() = prefs.getBoolean("schedule_populated", false)
+        set(value) = prefs.edit().putBoolean("schedule_populated", value).apply()
+
+    var schedulePopulatedV2: Boolean
+        get() = prefs.getBoolean("schedule_populated_v2", false)
+        set(value) = prefs.edit().putBoolean("schedule_populated_v2", value).apply()
+
+    var schedulePopulatedV3: Boolean
+        get() = prefs.getBoolean("schedule_populated_v3", false)
+        set(value) = prefs.edit().putBoolean("schedule_populated_v3", value).apply()
 
     private val _notificationsEnabled = MutableStateFlow(prefs.getBoolean("notifications", true))
     val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
@@ -118,6 +131,57 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) {
             prefs.edit().putStringSet("custom_categories", current).apply()
             _categories.value = current
         }
+    }
+
+    // ── Category Colors ────────────────────────────────────────────────────────
+    // Stored as a JSON object: { "Study": "#6C63FF", "College": "#FF6B6B", ... }
+
+    private val defaultCategoryColors: Map<String, String> = mapOf(
+        "Study"     to "#6C63FF",
+        "Fitness"   to "#FF6B6B",
+        "Sport"     to "#FF9F43",
+        "Health"    to "#1DD1A1",
+        "Skill"     to "#A29BFE",
+        "Dev"       to "#00CEC9",
+        "Work"      to "#00CEC9",
+        "Learning"  to "#6C63FF",
+        "Personal"  to "#A29BFE",
+        "College"   to "#FD79A8",
+        "Finance"   to "#55EFC4",
+        "Reading"   to "#FDCB6E",
+        "Focus"     to "#74B9FF",
+        "Deep Work" to "#0984E3",
+        "Rest"      to "#B2BEC3",
+        "Routine"   to "#636E72",
+        "Exercise"  to "#FF7675"
+    )
+
+    private fun loadCategoryColors(): Map<String, String> {
+        val json = prefs.getString("category_colors", null)
+        if (json.isNullOrBlank()) return defaultCategoryColors
+        return try {
+            val obj = JSONObject(json)
+            val map = mutableMapOf<String, String>()
+            obj.keys().forEach { key -> map[key] = obj.getString(key) }
+            // Merge with defaults so new built-ins always have a color
+            defaultCategoryColors + map
+        } catch (e: Exception) { defaultCategoryColors }
+    }
+
+    private fun saveCategoryColors(map: Map<String, String>) {
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString("category_colors", obj.toString()).apply()
+    }
+
+    private val _categoryColors = MutableStateFlow(loadCategoryColors())
+    val categoryColors: StateFlow<Map<String, String>> = _categoryColors.asStateFlow()
+
+    fun setCategoryColor(category: String, hexColor: String) {
+        val current = _categoryColors.value.toMutableMap()
+        current[category] = hexColor
+        saveCategoryColors(current)
+        _categoryColors.value = current
     }
 }
 

@@ -15,6 +15,7 @@ data class TaskEntity(
     @ColumnInfo(name = "completed_at") val completedAt: String? = null,
     @ColumnInfo(name = "created_at") val createdAt: String? = null,
     @ColumnInfo(name = "linked_goal_id") val linkedGoalId: String? = null,
+    @ColumnInfo(name = "linked_block_id") val linkedBlockId: String? = null,
     val priority: Int = 0,
     @ColumnInfo(name = "due_date") val dueDate: String? = null,
     val status: String = "todo",
@@ -30,6 +31,7 @@ data class TaskEntity(
         completedAt = completedAt,
         createdAt   = createdAt,
         linkedGoalId = linkedGoalId,
+        linkedBlockId = linkedBlockId,
         priority    = priority,
         dueDate     = dueDate,
         status      = status
@@ -45,6 +47,7 @@ fun Task.toEntity(targetDateKey: String? = null) = TaskEntity(
     completedAt = completedAt,
     createdAt   = createdAt,
     linkedGoalId = linkedGoalId,
+    linkedBlockId = linkedBlockId,
     priority    = priority,
     dueDate     = dueDate,
     status      = status
