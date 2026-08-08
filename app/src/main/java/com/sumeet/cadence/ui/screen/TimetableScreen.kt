@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -169,20 +170,24 @@ fun TimetableScreen(viewModel: HomeViewModel = hiltViewModel()) {
                 if (filteredBlocks.isEmpty()) {
                     item {
                         Column(
-                            modifier = Modifier.fillParentMaxWidth().padding(top = 80.dp),
+                            modifier = Modifier.fillParentMaxWidth().padding(top = 80.dp, start = Spacing.screen, end = Spacing.screen),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("🌴", fontSize = 48.sp)
+                            Box(
+                                modifier = Modifier.size(80.dp).background(colors.surface, androidx.compose.foundation.shape.CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = colors.primary, modifier = Modifier.size(40.dp))
+                            }
                             Spacer(Modifier.height(Spacing.lg))
                             Text(
-                                "Free day ahead.",
+                                "Design Your Day",
                                 style = typo.headingMedium.copy(color = colors.textPrimary)
                             )
                             Spacer(Modifier.height(Spacing.xs))
                             Text(
-                                "Enjoy your rest or jump into spontaneous goals.",
-                                style = typo.bodyMedium.copy(color = colors.textSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-                                modifier = Modifier.padding(horizontal = Spacing.lg)
+                                "Tap the + button below to add your first routine block and start tracking your focus.",
+                                style = typo.bodyMedium.copy(color = colors.textSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             )
                         }
                     }

@@ -59,6 +59,7 @@ sealed class Screen(val route: String) {
     object GoalDetail : Screen("goal_detail/{goalId}") {
         fun createRoute(goalId: String) = "goal_detail/$goalId"
     }
+    object Onboarding : Screen("onboarding")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -197,6 +198,11 @@ fun AppBottomNavigation(
 fun MainScaffold() {
     val navController = rememberNavController()
     val colors        = LocalAppColors.current
+    val context       = androidx.compose.ui.platform.LocalContext.current
+    val prefs         = remember { com.sumeet.cadence.data.AppPreferences(context) }
+    
+    val navBackStack by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStack?.destination?.route
 
     Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -204,9 +210,20 @@ fun MainScaffold() {
             Box(modifier = Modifier.weight(1f)) {
                 NavHost(
                     navController    = navController,
-                    startDestination = Screen.Home.route,
+                    startDestination = if (prefs.hasSeenOnboarding) Screen.Home.route else Screen.Onboarding.route,
                     modifier         = Modifier.fillMaxSize()
                 ) {
+                    composable(Screen.Onboarding.route) { 
+                        OnboardingScreen(
+                            navController = navController,
+                            onComplete = {
+                                prefs.hasSeenOnboarding = true
+                                navController.navigate(Screen.Home.route) {
+                                    popUpTo(Screen.Onboarding.route) { inclusive = true }
+                                }
+                            }
+                        ) 
+                    }
                     composable(Screen.Home.route)     { HomeScreen(navController) }
                     composable(Screen.Schedule.route) { TimetableScreen() }
                     // Alias for legacy routes
@@ -240,8 +257,10 @@ fun MainScaffold() {
                 }
             }
 
-            // Bottom Nav
-            AppBottomNavigation(navController = navController)
+            // Bottom Nav (Hidden on Onboarding)
+            if (currentRoute != Screen.Onboarding.route) {
+                AppBottomNavigation(navController = navController)
+            }
         }
     }
 }

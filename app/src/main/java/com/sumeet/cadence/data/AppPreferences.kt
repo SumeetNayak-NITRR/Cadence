@@ -26,6 +26,10 @@ class AppPreferences @Inject constructor(@ApplicationContext context: Context) {
         get() = prefs.getBoolean("schedule_populated_v3", false)
         set(value) = prefs.edit().putBoolean("schedule_populated_v3", value).apply()
 
+    var hasSeenOnboarding: Boolean
+        get() = prefs.getBoolean("has_seen_onboarding", false)
+        set(value) = prefs.edit().putBoolean("has_seen_onboarding", value).apply()
+
     private val _notificationsEnabled = MutableStateFlow(prefs.getBoolean("notifications", true))
     val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
 

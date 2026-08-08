@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -183,7 +184,7 @@ fun HomeScreen(
                     },
                     onSkip = { viewModel.markBlockSkipped(it) },
                     onCancel = { viewModel.markBlockCancelled(it) },
-                    onEmptyAction = { navController.navigate("goals") },
+                    onEmptyAction = { navController.navigate("schedule") },
                     onClickCard = {
                         if (it.category.equals("college", ignoreCase = true)) {
                             blockToComplete = it
@@ -252,11 +253,29 @@ fun HomeScreen(
             
             if (filteredTasks.isEmpty()) {
                 item {
-                    Text(
-                        "No tasks here yet.", 
-                        style = LocalAppTypography.current.bodyMedium.copy(color = colors.textMuted),
-                        modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.md)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.screen, vertical = Spacing.xl),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            Icons.Outlined.CheckCircle, 
+                            contentDescription = null, 
+                            tint = colors.textMuted, 
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Spacer(Modifier.height(Spacing.sm))
+                        Text(
+                            "You're all caught up", 
+                            style = LocalAppTypography.current.bodyLarge.copy(color = colors.textPrimary, fontWeight = FontWeight.Medium)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "No tasks in this view.", 
+                            style = LocalAppTypography.current.bodyMedium.copy(color = colors.textMuted)
+                        )
+                    }
                 }
             } else {
                 items(filteredTasks.size) { index ->
@@ -687,12 +706,12 @@ fun CurrentBlockCard(
                     )
                     Spacer(Modifier.height(Spacing.md))
                     Text(
-                        "No Active Block",
+                        "Build Your Routine",
                         style = typo.headingMedium.copy(color = colors.textPrimary)
                     )
                     Spacer(Modifier.height(Spacing.xs))
                     Text(
-                        "You're in free time. Enjoy it, or jump straight into your goals.",
+                        "Cadence tracks your time and blocks distractions based on your schedule.",
                         style = typo.bodyMedium.copy(color = colors.textSecondary, textAlign = TextAlign.Center),
                         modifier = Modifier.padding(horizontal = Spacing.lg)
                     )
@@ -702,9 +721,9 @@ fun CurrentBlockCard(
                         colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
                         shape = RoundedCornerShape(Radius.full)
                     ) {
-                        Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("View Goals", style = typo.labelLarge)
+                        Text("Add a Routine Block", style = typo.labelLarge)
                     }
                 }
             } else {
